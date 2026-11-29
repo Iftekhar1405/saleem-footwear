@@ -49,16 +49,16 @@ import { motion, AnimatePresence } from "framer-motion";
 
 const MotionBox = motion(Box);
 
-function AddProduct() {
+function AddProduct({ initialValues, onCreated, embedded } = {}) {
   const toast = useToast();
   const fileInputRef = useRef(null);
   const [product, setProduct] = useState({
     images: [],
-    brand: "",
-    article: "",
+    brand: initialValues?.brand || "",
+    article: initialValues?.article || "",
     material: "",
     colors: {},
-    itemSet: [{ size: "", lengths: "" }],
+    itemSet: [{ size: initialValues?.size || "", lengths: "" }],
     description: "",
     gender: "",
     price: "",
@@ -74,9 +74,15 @@ function AddProduct() {
 
   // State for image upload
   const [isUploading, setIsUploading] = useState(false);
-  const [colorFields, setColorFields] = useState([
-    { colorName: "", selectedImages: [], newColorImages: [] },
-  ]);
+  const [colorFields, setColorFields] = useState(
+    initialValues?.colors && initialValues.colors.length > 0
+      ? initialValues.colors.map((colorName) => ({
+          colorName,
+          selectedImages: [],
+          newColorImages: [],
+        }))
+      : [{ colorName: "", selectedImages: [], newColorImages: [] }]
+  );
 
   // Collapsible sections state
   const [expandedSections, setExpandedSections] = useState({
@@ -440,6 +446,24 @@ function AddProduct() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    const colorsMissingImages = colorFields
+      .filter(
+        (field) => field.colorName && field.selectedImages.length === 0
+      )
+      .map((field) => field.colorName);
+
+    if (colorsMissingImages.length > 0) {
+      toast({
+        title: "Missing images",
+        description: `Add at least one image for: ${colorsMissingImages.join(", ")}`,
+        status: "error",
+        duration: 5000,
+        isClosable: true,
+        position: "top",
+      });
+      return;
+    }
+
     const colorsObject = prepareColorsObject();
 
     const productData = {
@@ -449,7 +473,7 @@ function AddProduct() {
 
     try {
       const token = localStorage.getItem("token");
-      await axios.post(`${URL}/products`, productData, {
+      const response = await axios.post(`${URL}/products`, productData, {
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -463,6 +487,11 @@ function AddProduct() {
         isClosable: true,
         position: "top",
       });
+
+      if (embedded) {
+        onCreated?.(response.data?.product);
+        return;
+      }
 
       // Reset form
       setProduct({
@@ -524,8 +553,17 @@ function AddProduct() {
     </Flex>
   );
 
+  const Wrapper = embedded ? Box : Container;
+  const wrapperProps = embedded
+    ? { w: "100%", p: 0 }
+    : {
+        maxW: "container.lg",
+        py: { base: 4, md: 6 },
+        px: { base: 3, md: 6 },
+      };
+
   return (
-    <Container maxW="container.lg" py={{ base: 4, md: 6 }} px={{ base: 3, md: 6 }}>
+    <Wrapper {...wrapperProps}>
       {/* Sticky Header with Progress */}
       <Box
         position="sticky"
@@ -1100,7 +1138,7 @@ function AddProduct() {
           </Box>
         </VStack>
       </form>
-    </Container>
+    </Wrapper>
   );
 }
 
