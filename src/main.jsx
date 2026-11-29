@@ -48,7 +48,7 @@ import {
 } from "./components/Admin";
 
 // Authority Components
-import { AddProduct, ProductGridAuth } from "./components/Authority";
+import { AddProduct, ProductGridAuth, StockImport } from "./components/Authority";
 
 // Page Components
 import {
@@ -163,6 +163,15 @@ const router = createBrowserRouter(
         element={
           <RoleBasedRoute allowedRoles={["admin", "employee"]}>
             <AddProduct />
+          </RoleBasedRoute>
+        }
+      />
+
+      <Route
+        path="stock-import"
+        element={
+          <RoleBasedRoute allowedRoles={["admin"]}>
+            <StockImport /> {/* This route is only accessible by admins */}
           </RoleBasedRoute>
         }
       />
