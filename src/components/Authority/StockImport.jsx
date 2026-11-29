@@ -1,12 +1,24 @@
 import {
   Alert,
   AlertDescription,
+  AlertDialog,
+  AlertDialogBody,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogOverlay,
   AlertIcon,
   AlertTitle,
   Badge,
   Box,
   Button,
   Divider,
+  Drawer,
+  DrawerBody,
+  DrawerCloseButton,
+  DrawerContent,
+  DrawerHeader,
+  DrawerOverlay,
   Flex,
   FormControl,
   FormLabel,
@@ -35,6 +47,8 @@ import axios from "axios";
 import React, { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { URL } from "../../context/url";
+import AddProduct from "./AddProduct";
+import ProductEditDrawer from "./ProductEditDrawer";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -179,6 +193,17 @@ const StockImport = () => {
   const [applied, setApplied] = useState(null);
   const [errorText, setErrorText] = useState(null);
 
+  // ─── Resolution-action state ──────────────────────────────────────────────
+  // None of this ever touches `preview`/`setPreview` — the preview the admin
+  // is looking at must survive every drawer open/save/close untouched. Only
+  // a brand-new preview run (or picking a new file / Start Over) resets it.
+  const [resolvedKeys, setResolvedKeys] = useState(() => new Set());
+  const [loadingRowKey, setLoadingRowKey] = useState(null);
+  const [createDrawer, setCreateDrawer] = useState(null); // { key, article, initialValues } | null
+  const [editDrawer, setEditDrawer] = useState(null); // { key, product } | null
+  const [duplicateConfirm, setDuplicateConfirm] = useState(null); // { entry, matches } | null
+  const cancelRef = useRef(null);
+
   const handleFileChange = (e) => {
     const selected = e.target.files?.[0] || null;
     setFile(selected);
@@ -187,6 +212,10 @@ const StockImport = () => {
     // apply button must stay gated to a preview that matches what it would submit.
     setPreview(null);
     setApplied(null);
+    setResolvedKeys(new Set());
+    setCreateDrawer(null);
+    setEditDrawer(null);
+    setDuplicateConfirm(null);
   };
 
   const reset = () => {
@@ -194,6 +223,10 @@ const StockImport = () => {
     setPreview(null);
     setApplied(null);
     setErrorText(null);
+    setResolvedKeys(new Set());
+    setCreateDrawer(null);
+    setEditDrawer(null);
+    setDuplicateConfirm(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -212,6 +245,12 @@ const StockImport = () => {
         },
       });
       setPreview(response.data);
+      // A freshly-run preview is a new set of rows — any "resolved" marks or
+      // open resolution drawers belonged to the previous run's rows.
+      setResolvedKeys(new Set());
+      setCreateDrawer(null);
+      setEditDrawer(null);
+      setDuplicateConfirm(null);
     } catch (err) {
       const message = errorMessage(err, "Could not parse this file. Confirm it is the MARG closing-stock .XLS export.");
       setErrorText(message);
@@ -272,6 +311,7 @@ const StockImport = () => {
   const sweep = preview?.sweep || [];
   const unmatchedArticles = preview?.unmatchedArticles || [];
   const unresolvedColors = preview?.unresolvedColors || [];
+  const blockedRows = preview?.blockedRows || [];
   const warnings = preview?.warnings || [];
   const unparseableRowCount = counts.unparseableRows ?? 0;
   // The apply endpoint refuses the whole out-of-stock sweep when the file
@@ -279,6 +319,127 @@ const StockImport = () => {
   // preview is what an admin is approving, so it must say so up front
   // rather than let them approve a sweep that will silently no-op.
   const sweepWillBeSkipped = unparseableRowCount > 0 && sweep.length > 0;
+
+  // ─── Resolution-action helpers ────────────────────────────────────────────
+  // Stable keys derived from identity the backend already de-duplicates by
+  // (article for unmatchedArticles, productId+colorCode for unresolvedColors)
+  // — never array index, so they don't shift if the list re-renders.
+  const unmatchedKey = (entry) => `unmatched:${entry.article}`;
+  const colorRowKey = (entry) => `color:${entry.productId}:${entry.colorCode}`;
+
+  const openCreateDrawer = (entry) => {
+    const colors = [
+      ...new Set((entry.fileRows || []).map((r) => r.colorCode).filter(Boolean)),
+    ];
+    const size = entry.fileRows?.[0]?.size || "";
+    // The entry itself carries no brand field (matchRows never retains the
+    // row's brandGroup on an unmatched article) — fall back to the file's
+    // single brand group when the upload is unambiguous about it, otherwise
+    // leave it for the admin to fill in rather than guessing.
+    const brand = preview?.brandGroups?.length === 1 ? preview.brandGroups[0] : "";
+    setCreateDrawer({
+      key: unmatchedKey(entry),
+      article: entry.article,
+      initialValues: { article: entry.article, brand, colors, size },
+    });
+  };
+
+  // Review Focus 3: guard against creating a duplicate article. Runs before
+  // the create drawer ever opens — a 404 (nothing found) is the only path
+  // that opens it directly; anything found makes the admin confirm first.
+  const handleCreateClick = async (entry) => {
+    const key = unmatchedKey(entry);
+    setLoadingRowKey(key);
+    try {
+      const { data } = await axios.get(`${URL}/products/article`, {
+        params: { article: entry.article },
+        headers: authHeaders(),
+      });
+      setDuplicateConfirm({ entry, matches: data.products || [] });
+    } catch (err) {
+      if (err.response?.status === 404) {
+        openCreateDrawer(entry);
+      } else {
+        toast({
+          title: "Could not check for an existing product",
+          description: errorMessage(err, "Try again before creating a new product."),
+          status: "error",
+          duration: 4000,
+          isClosable: true,
+        });
+      }
+    } finally {
+      setLoadingRowKey(null);
+    }
+  };
+
+  const confirmCreateAnyway = () => {
+    if (!duplicateConfirm) return;
+    const { entry } = duplicateConfirm;
+    setDuplicateConfirm(null);
+    openCreateDrawer(entry);
+  };
+
+  // Opens ProductEditDrawer for an unresolved-colour entry, with the ERP
+  // colour code pre-added as a new (empty) colour so the admin can supply an
+  // image for it or rename an existing colour onto it.
+  const handleResolveColorClick = async (entry) => {
+    const key = colorRowKey(entry);
+    setLoadingRowKey(key);
+    try {
+      const { data } = await axios.get(`${URL}/products/${entry.productId}`, {
+        headers: authHeaders(),
+      });
+      const product = data.product;
+      const colors = { ...(product.colors || {}) };
+      if (!(entry.colorCode in colors)) colors[entry.colorCode] = [];
+      const colorsStock = product.colorsStock || [];
+      const hasStockEntry = colorsStock.some((s) => s.color === entry.colorCode);
+      setEditDrawer({
+        key,
+        product: {
+          ...product,
+          colors,
+          colorsStock: hasStockEntry
+            ? colorsStock
+            : [...colorsStock, { color: entry.colorCode, inStock: true }],
+        },
+      });
+    } catch (err) {
+      toast({
+        title: "Could not load product",
+        description: errorMessage(err, "Try again."),
+        status: "error",
+        duration: 4000,
+        isClosable: true,
+      });
+    } finally {
+      setLoadingRowKey(null);
+    }
+  };
+
+  // Review Focus 2: resolved-marking happens here and only here — inside the
+  // save's success branch, after the PATCH has actually returned. A failed
+  // save falls into the catch below, which never touches resolvedKeys and
+  // never closes the drawer, so the row is left exactly as it was.
+  const handleEditDrawerSave = async (edited) => {
+    try {
+      await axios.patch(`${URL}/products/${edited._id}`, edited, {
+        headers: authHeaders(),
+      });
+      setResolvedKeys((prev) => new Set(prev).add(editDrawer.key));
+      setEditDrawer(null);
+      toast({ title: "Product updated", status: "success", duration: 2500, isClosable: true });
+    } catch (err) {
+      toast({
+        title: "Failed to save",
+        description: errorMessage(err, "The change was not saved. Try again."),
+        status: "error",
+        duration: 4000,
+        isClosable: true,
+      });
+    }
+  };
 
   return (
     <Box maxW="1100px" mx="auto" p={{ base: 4, md: 8 }}>
@@ -475,20 +636,45 @@ const StockImport = () => {
                           <Th>Article</Th>
                           <Th>Rows</Th>
                           <Th>Suggestions</Th>
+                          <Th>Action</Th>
                         </Tr>
                       </Thead>
                       <Tbody>
-                        {unmatchedArticles.map((u) => (
-                          <Tr key={u.article}>
-                            <Td>{u.article}</Td>
-                            <Td fontSize="xs" color="gray.500">
-                              {u.rows?.join(", ")}
-                            </Td>
-                            <Td>
-                              <SuggestionList items={u.suggestions} />
-                            </Td>
-                          </Tr>
-                        ))}
+                        {unmatchedArticles.map((u) => {
+                          const key = unmatchedKey(u);
+                          const resolved = resolvedKeys.has(key);
+                          return (
+                            <Tr key={u.article}>
+                              <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
+                                {u.article}
+                              </Td>
+                              <Td fontSize="xs" color="gray.500">
+                                {u.rows?.join(", ")}
+                              </Td>
+                              <Td>
+                                <SuggestionList items={u.suggestions} />
+                              </Td>
+                              <Td>
+                                {resolved ? (
+                                  <Badge colorScheme="green" fontSize="0.65rem">
+                                    resolved — re-run to confirm
+                                  </Badge>
+                                ) : (
+                                  <Button
+                                    size="xs"
+                                    colorScheme="orange"
+                                    variant="outline"
+                                    onClick={() => handleCreateClick(u)}
+                                    isLoading={loadingRowKey === key}
+                                    loadingText="Checking"
+                                  >
+                                    Create product
+                                  </Button>
+                                )}
+                              </Td>
+                            </Tr>
+                          );
+                        })}
                       </Tbody>
                     </Table>
                   </TableContainer>
@@ -512,29 +698,94 @@ const StockImport = () => {
                           <Th>Suggestions</Th>
                           <Th>Rows</Th>
                           <Th>Product</Th>
+                          <Th>Action</Th>
                         </Tr>
                       </Thead>
                       <Tbody>
-                        {unresolvedColors.map((u, idx) => (
-                          <Tr key={`${u.productId}-${u.colorCode}-${idx}`}>
-                            <Td>{u.article}</Td>
-                            <Td>{u.colorCode}</Td>
-                            <Td>
-                              <SuggestionList items={u.suggestions} />
+                        {unresolvedColors.map((u, idx) => {
+                          const key = colorRowKey(u);
+                          const resolved = resolvedKeys.has(key);
+                          return (
+                            <Tr key={`${u.productId}-${u.colorCode}-${idx}`}>
+                              <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
+                                {u.article}
+                              </Td>
+                              <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
+                                {u.colorCode}
+                              </Td>
+                              <Td>
+                                <SuggestionList items={u.suggestions} />
+                              </Td>
+                              <Td fontSize="xs" color="gray.500">
+                                {u.rows?.join(", ")}
+                              </Td>
+                              <Td>
+                                {u.productId ? (
+                                  <Link to={`/product/${u.productId}`} target="_blank" rel="noopener noreferrer">
+                                    <Text as="span" color="blue.500" textDecoration="underline" fontSize="sm">
+                                      View product
+                                    </Text>
+                                  </Link>
+                                ) : (
+                                  "—"
+                                )}
+                              </Td>
+                              <Td>
+                                {resolved ? (
+                                  <Badge colorScheme="green" fontSize="0.65rem">
+                                    resolved — re-run to confirm
+                                  </Badge>
+                                ) : (
+                                  <Button
+                                    size="xs"
+                                    colorScheme="purple"
+                                    variant="outline"
+                                    isDisabled={!u.productId}
+                                    onClick={() => handleResolveColorClick(u)}
+                                    isLoading={loadingRowKey === key}
+                                    loadingText="Loading"
+                                  >
+                                    Resolve colour
+                                  </Button>
+                                )}
+                              </Td>
+                            </Tr>
+                          );
+                        })}
+                      </Tbody>
+                    </Table>
+                  </TableContainer>
+                )}
+              </ReportSection>
+
+              <ReportSection title="Blocked rows" count={blockedRows.length} accentColor="gray">
+                {blockedRows.length === 0 ? (
+                  <EmptyNote text="No rows are blocked on duplicate catalog documents." />
+                ) : (
+                  <TableContainer>
+                    <Table variant="simple" size="sm">
+                      <Thead position="sticky" top={0} bg="white">
+                        <Tr>
+                          <Th>Article</Th>
+                          <Th>Colour code</Th>
+                          <Th>Size</Th>
+                          <Th>Row</Th>
+                          <Th>Note</Th>
+                        </Tr>
+                      </Thead>
+                      <Tbody>
+                        {blockedRows.map((b, idx) => (
+                          <Tr key={`${b.article}-${b.colorCode}-${b.lineNo}-${idx}`}>
+                            <Td>{b.article}</Td>
+                            <Td>{b.colorCode}</Td>
+                            <Td>{b.size}</Td>
+                            <Td fontSize="xs" color="gray.500">
+                              {b.lineNo}
                             </Td>
                             <Td fontSize="xs" color="gray.500">
-                              {u.rows?.join(", ")}
-                            </Td>
-                            <Td>
-                              {u.productId ? (
-                                <Link to={`/product/${u.productId}`} target="_blank" rel="noopener noreferrer">
-                                  <Text as="span" color="blue.500" textDecoration="underline" fontSize="sm">
-                                    View product
-                                  </Text>
-                                </Link>
-                              ) : (
-                                "—"
-                              )}
+                              Ambiguous across {b.candidateProductIds?.length ?? "multiple"} catalog
+                              documents for this article — needs the duplicate-document merge
+                              before it can be resolved here.
                             </Td>
                           </Tr>
                         ))}
@@ -576,6 +827,88 @@ const StockImport = () => {
           )}
         </VStack>
       )}
+
+      {/* ─── Resolution drawers / dialogs ───────────────────────────────────
+          Each is only ever rendered while its state is set, so closing it
+          (onClose / Cancel / a successful save) unmounts it completely —
+          belt-and-braces against stale form state, on top of AddProduct's
+          and ProductEditDrawer's own resets. None of this reaches setPreview;
+          the preview above is untouched by opening, saving in, or closing
+          any of these. */}
+
+      {createDrawer && (
+        <Drawer isOpen onClose={() => setCreateDrawer(null)} size="full" placement="right">
+          <DrawerOverlay />
+          <DrawerContent>
+            <DrawerCloseButton />
+            <DrawerHeader borderBottomWidth="1px">
+              Create product — {createDrawer.article}
+            </DrawerHeader>
+            <DrawerBody bg="gray.50">
+              <AddProduct
+                initialValues={createDrawer.initialValues}
+                embedded
+                onCreated={() => {
+                  // Success path only — AddProduct calls onCreated right
+                  // after its POST resolves, never on a failed save.
+                  setResolvedKeys((prev) => new Set(prev).add(createDrawer.key));
+                  setCreateDrawer(null);
+                }}
+              />
+            </DrawerBody>
+          </DrawerContent>
+        </Drawer>
+      )}
+
+      {editDrawer && (
+        <ProductEditDrawer
+          product={editDrawer.product}
+          isOpen
+          onClose={() => setEditDrawer(null)}
+          onSave={handleEditDrawerSave}
+        />
+      )}
+
+      <AlertDialog
+        isOpen={!!duplicateConfirm}
+        leastDestructiveRef={cancelRef}
+        onClose={() => setDuplicateConfirm(null)}
+      >
+        <AlertDialogOverlay>
+          <AlertDialogContent>
+            <AlertDialogHeader fontSize="lg" fontWeight="bold">
+              Possible existing product
+            </AlertDialogHeader>
+            <AlertDialogBody>
+              <Text mb={2}>
+                {duplicateConfirm?.matches.length || 0} catalog product
+                {(duplicateConfirm?.matches.length || 0) === 1 ? "" : "s"} already match article
+                &quot;{duplicateConfirm?.entry.article}&quot;:
+              </Text>
+              <VStack align="stretch" spacing={1} mb={3}>
+                {(duplicateConfirm?.matches || []).slice(0, 5).map((p) => (
+                  <Text key={p._id} fontSize="sm" color="gray.700">
+                    {p.article} — {p.brand || "no brand"} ({p._id})
+                  </Text>
+                ))}
+              </VStack>
+              <Text fontSize="sm" color="gray.600">
+                Creating a new product anyway adds a second document for this article, which
+                feeds the exact duplicate-document problem that blocks rows from being resolved.
+                Only continue if this is genuinely a different product.
+              </Text>
+            </AlertDialogBody>
+            <AlertDialogFooter>
+              <Button ref={cancelRef} onClick={() => setDuplicateConfirm(null)}>
+                Cancel
+              </Button>
+              <Button colorScheme="orange" onClick={confirmCreateAnyway} ml={3}>
+                Create anyway
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialogOverlay>
+      </AlertDialog>
     </Box>
   );
 };
