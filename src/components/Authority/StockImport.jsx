@@ -106,7 +106,7 @@ const describeWarning = (warning) => {
 
 // ─── Summary stat tile ────────────────────────────────────────────────────────
 
-const SummaryStat = ({ label, value, colorScheme }) => (
+const SummaryStat = ({ label, value, colorScheme, note }) => (
   <Stat
     bg="gray.50"
     borderWidth="1px"
@@ -121,6 +121,11 @@ const SummaryStat = ({ label, value, colorScheme }) => (
     <StatNumber fontSize="xl" color={colorScheme ? `${colorScheme}.600` : "gray.800"}>
       {value}
     </StatNumber>
+    {note && (
+      <Text fontSize="2xs" color={colorScheme ? `${colorScheme}.600` : "gray.500"} fontWeight="600">
+        {note}
+      </Text>
+    )}
   </Stat>
 );
 
@@ -257,6 +262,12 @@ const StockImport = () => {
   const unmatchedArticles = preview?.unmatchedArticles || [];
   const unresolvedColors = preview?.unresolvedColors || [];
   const warnings = preview?.warnings || [];
+  const unparseableRowCount = counts.unparseableRows ?? 0;
+  // The apply endpoint refuses the whole out-of-stock sweep when the file
+  // had any unparseable rows (it can't safely gate per-article). The
+  // preview is what an admin is approving, so it must say so up front
+  // rather than let them approve a sweep that will silently no-op.
+  const sweepWillBeSkipped = unparseableRowCount > 0 && sweep.length > 0;
 
   return (
     <Box maxW="1100px" mx="auto" p={{ base: 4, md: 8 }}>
@@ -292,6 +303,7 @@ const StockImport = () => {
                   accept=".xls"
                   onChange={handleFileChange}
                   maxW="360px"
+                  isDisabled={isPreviewing || isApplying}
                 />
                 <Button
                   colorScheme="blue"
@@ -329,7 +341,12 @@ const StockImport = () => {
                   <SummaryStat label="Rows parsed" value={counts.rows ?? 0} />
                   <SummaryStat label="Products matched" value={counts.matched ?? 0} />
                   <SummaryStat label="Colours changing" value={changes.length} colorScheme="blue" />
-                  <SummaryStat label="Going out of stock" value={sweep.length} colorScheme="red" />
+                  <SummaryStat
+                    label="Going out of stock"
+                    value={sweep.length}
+                    colorScheme={sweepWillBeSkipped ? "orange" : "red"}
+                    note={sweepWillBeSkipped ? "Will be skipped" : undefined}
+                  />
                   <SummaryStat label="Unmatched articles" value={unmatchedArticles.length} colorScheme="orange" />
                   <SummaryStat label="Unresolved colours" value={unresolvedColors.length} colorScheme="orange" />
                 </SimpleGrid>
@@ -389,7 +406,19 @@ const StockImport = () => {
                 )}
               </ReportSection>
 
-              <ReportSection title="Going out of stock" count={sweep.length} accentColor="red">
+              <ReportSection
+                title="Going out of stock"
+                count={sweep.length}
+                accentColor={sweepWillBeSkipped ? "orange" : "red"}
+              >
+                {sweepWillBeSkipped && (
+                  <Alert status="warning" fontSize="sm">
+                    <AlertIcon />
+                    {unparseableRowCount} row{unparseableRowCount === 1 ? "" : "s"} in this file
+                    could not be parsed, so this sweep will be skipped if you apply now — none of
+                    the colours below will actually be cleared.
+                  </Alert>
+                )}
                 {sweep.length === 0 ? (
                   <EmptyNote text="No colours are being swept out of stock." />
                 ) : (
