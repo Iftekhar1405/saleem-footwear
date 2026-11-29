@@ -25,6 +25,7 @@ import {
   HStack,
   Heading,
   Input,
+  Progress,
   SimpleGrid,
   Spinner,
   Stat,
@@ -153,28 +154,35 @@ const SummaryStat = ({ label, value, colorScheme, note }) => (
 
 // ─── Scrollable section wrapper ───────────────────────────────────────────────
 
-const ReportSection = ({ title, count, children, accentColor }) => (
+const ReportSection = ({ title, count, children, accentColor, description, maxH = "360px" }) => (
   <Box
     borderWidth="1px"
     borderColor={accentColor ? `${accentColor}.200` : "gray.200"}
     borderRadius="md"
     overflow="hidden"
   >
-    <Flex
+    <Box
       bg={accentColor ? `${accentColor}.50` : "gray.50"}
       px={4}
       py={2}
-      align="center"
-      justify="space-between"
       borderBottomWidth="1px"
       borderColor={accentColor ? `${accentColor}.200` : "gray.200"}
     >
-      <Heading size="sm" color={accentColor ? `${accentColor}.700` : "gray.700"}>
-        {title}
-      </Heading>
-      <Badge colorScheme={accentColor || "gray"}>{count}</Badge>
-    </Flex>
-    <Box maxH="360px" overflowY="auto">
+      <Flex align="center" justify="space-between">
+        <Heading size="sm" color={accentColor ? `${accentColor}.700` : "gray.700"}>
+          {title}
+        </Heading>
+        <Badge colorScheme={accentColor || "gray"}>{count}</Badge>
+      </Flex>
+      {description && (
+        <Text fontSize="xs" color={accentColor ? `${accentColor}.700` : "gray.600"} mt={1}>
+          {description}
+        </Text>
+      )}
+    </Box>
+    {/* Independent scroll region: a long list here never pushes the next
+        section, or the page's own scrollbar, out of reach. */}
+    <Box maxH={maxH} overflowY="auto">
       {children}
     </Box>
   </Box>
@@ -326,6 +334,45 @@ const StockImport = () => {
   // — never array index, so they don't shift if the list re-renders.
   const unmatchedKey = (entry) => `unmatched:${entry.article}`;
   const colorRowKey = (entry) => `color:${entry.productId}:${entry.colorCode}`;
+
+  // ─── Workbench grouping ────────────────────────────────────────────────────
+  // Regrouped by what the admin must do, not by which backend check produced
+  // the row. "Needs you" is the one bucket they work down over the course of
+  // a morning, so it's measured against resolvedKeys rather than just read
+  // off the raw array lengths.
+  const needsYouTotal = unmatchedArticles.length + unresolvedColors.length;
+  const needsYouResolved =
+    unmatchedArticles.filter((u) => resolvedKeys.has(unmatchedKey(u))).length +
+    unresolvedColors.filter((u) => resolvedKeys.has(colorRowKey(u))).length;
+  const needsYouRemaining = needsYouTotal - needsYouResolved;
+  const needsYouProgress = needsYouTotal ? Math.round((needsYouResolved / needsYouTotal) * 100) : 100;
+
+  // The single size-gap warning carries no productId and is ambiguous
+  // between duplicate catalog documents - exactly like a blockedRow - so it
+  // belongs with the blocked rows rather than dressed up as an actionable
+  // colour problem among the warnings below.
+  const sizeGapWarnings = warnings.filter((w) => w.type === "no-size-overlap");
+  const otherWarnings = warnings.filter((w) => w.type !== "no-size-overlap");
+  const blockedEntries = [
+    ...blockedRows.map((b, idx) => ({
+      key: `blocked:${b.article}:${b.colorCode}:${b.lineNo}:${idx}`,
+      article: b.article,
+      colorCode: b.colorCode,
+      size: b.size,
+      lineNo: b.lineNo,
+      note: `Ambiguous across ${
+        b.candidateProductIds?.length ?? "multiple"
+      } catalog documents for this article — needs the duplicate-document merge before it can be resolved here.`,
+    })),
+    ...sizeGapWarnings.map((w, idx) => ({
+      key: `sizegap:${w.article}:${w.colorCode}:${w.lineNo}:${idx}`,
+      article: w.article,
+      colorCode: w.colorCode,
+      size: w.size,
+      lineNo: w.lineNo,
+      note: "No catalog document's size range covers this row, and the colour exists on more than one duplicate document for this article — needs the duplicate-document merge before it can be resolved here.",
+    })),
+  ];
 
   const openCreateDrawer = (entry) => {
     const colors = [
@@ -505,22 +552,63 @@ const StockImport = () => {
           {preview && (
             <VStack align="stretch" spacing={6}>
               <Box>
-                <Text fontSize="sm" color="gray.600" mb={2}>
+                <Text fontSize="sm" color="gray.600" mb={3}>
                   Report date: {preview.reportDate || "unknown"}
                   {preview.brandGroups?.length ? ` · Brands: ${preview.brandGroups.join(", ")}` : ""}
                 </Text>
+
+                {/* The one number the admin works down over the course of a
+                    morning, called out on its own so progress is legible
+                    without reading every row underneath it. */}
+                <Box
+                  borderWidth="1px"
+                  borderColor="orange.200"
+                  bg="orange.50"
+                  borderRadius="md"
+                  px={4}
+                  py={3}
+                  mb={3}
+                >
+                  <Flex justify="space-between" align={{ base: "flex-start", sm: "center" }} wrap="wrap" gap={3}>
+                    <Box>
+                      <Heading size="sm" color="orange.800">
+                        Needs you
+                      </Heading>
+                      <Text fontSize="xs" color="orange.700">
+                        Unmatched articles and unresolved colours — the catalog won&apos;t update for these until you act.
+                      </Text>
+                    </Box>
+                    <Box minW="200px">
+                      <HStack justify="space-between" mb={1}>
+                        <Text fontSize="sm" fontWeight="700" color="orange.800">
+                          {needsYouRemaining} remaining
+                        </Text>
+                        <Text fontSize="xs" color="orange.700">
+                          {needsYouResolved} of {needsYouTotal} done
+                        </Text>
+                      </HStack>
+                      <Progress
+                        value={needsYouProgress}
+                        size="sm"
+                        borderRadius="full"
+                        colorScheme={needsYouRemaining === 0 ? "green" : "orange"}
+                      />
+                    </Box>
+                  </Flex>
+                </Box>
+
                 <SimpleGrid columns={{ base: 2, md: 3, lg: 6 }} spacing={3}>
                   <SummaryStat label="Rows parsed" value={counts.rows ?? 0} />
-                  <SummaryStat label="Products matched" value={counts.matched ?? 0} />
-                  <SummaryStat label="Colours changing" value={changes.length} colorScheme="blue" />
+                  <SummaryStat label="Colour matches" value={counts.matched ?? 0} />
+                  <SummaryStat label="Changes" value={changes.length} colorScheme="blue" />
                   <SummaryStat
                     label="Going out of stock"
                     value={sweep.length}
                     colorScheme={sweepWillBeSkipped ? "orange" : "red"}
                     note={sweepWillBeSkipped ? "Will be skipped" : undefined}
                   />
-                  <SummaryStat label="Unmatched articles" value={unmatchedArticles.length} colorScheme="orange" />
-                  <SummaryStat label="Unresolved colours" value={unresolvedColors.length} colorScheme="orange" />
+                  <SummaryStat label="Blocked" value={blockedEntries.length} colorScheme="gray" />
+                  <SummaryStat label="Warnings" value={otherWarnings.length} colorScheme="yellow" />
                 </SimpleGrid>
               </Box>
 
@@ -536,7 +624,12 @@ const StockImport = () => {
                 </Button>
               </HStack>
 
-              <ReportSection title="Changes" count={changes.length} accentColor="blue">
+              <ReportSection
+                title="What will change"
+                count={changes.length}
+                accentColor="blue"
+                description="Quantity diffs this file would write to the catalog if you apply now."
+              >
                 {changes.length === 0 ? (
                   <EmptyNote text="No colour-level changes in this file." />
                 ) : (
@@ -578,10 +671,173 @@ const StockImport = () => {
                 )}
               </ReportSection>
 
+              {/* ─── Needs you ──────────────────────────────────────────────
+                  Grouped by what the admin must do (resolve a row), not by
+                  which backend check produced it. Unmatched articles and
+                  unresolved colours get their own independently scrollable
+                  list each, inside one workbench panel so the "needs you"
+                  count above has a home to be worked down in. */}
+              <Box borderWidth="1px" borderColor="orange.200" borderRadius="md" overflow="hidden">
+                <Flex
+                  bg="orange.50"
+                  px={4}
+                  py={2}
+                  align="center"
+                  justify="space-between"
+                  borderBottomWidth="1px"
+                  borderColor="orange.200"
+                >
+                  <Heading size="sm" color="orange.700">
+                    Needs you
+                  </Heading>
+                  <Badge colorScheme="orange">{needsYouRemaining} of {needsYouTotal} remaining</Badge>
+                </Flex>
+                <SimpleGrid columns={{ base: 1, lg: 2 }} spacing={3} p={3} bg="orange.50">
+                  <ReportSection
+                    title="Unmatched articles"
+                    count={unmatchedArticles.length}
+                    accentColor="orange"
+                  >
+                    {unmatchedArticles.length === 0 ? (
+                      <EmptyNote text="Every article in the file matched a catalog product." />
+                    ) : (
+                      <TableContainer>
+                        <Table variant="simple" size="sm">
+                          <Thead position="sticky" top={0} bg="white">
+                            <Tr>
+                              <Th>Article</Th>
+                              <Th>Rows</Th>
+                              <Th>Suggestions</Th>
+                              <Th>Action</Th>
+                            </Tr>
+                          </Thead>
+                          <Tbody>
+                            {unmatchedArticles.map((u) => {
+                              const key = unmatchedKey(u);
+                              const resolved = resolvedKeys.has(key);
+                              return (
+                                <Tr key={u.article}>
+                                  <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
+                                    {u.article}
+                                  </Td>
+                                  <Td fontSize="xs" color="gray.500">
+                                    {u.rows?.join(", ")}
+                                  </Td>
+                                  <Td>
+                                    <SuggestionList items={u.suggestions} />
+                                  </Td>
+                                  <Td>
+                                    {resolved ? (
+                                      <Badge colorScheme="green" fontSize="0.65rem">
+                                        resolved — re-run to confirm
+                                      </Badge>
+                                    ) : (
+                                      <Button
+                                        size="xs"
+                                        colorScheme="orange"
+                                        variant="outline"
+                                        onClick={() => handleCreateClick(u)}
+                                        isLoading={loadingRowKey === key}
+                                        loadingText="Checking"
+                                      >
+                                        Create product
+                                      </Button>
+                                    )}
+                                  </Td>
+                                </Tr>
+                              );
+                            })}
+                          </Tbody>
+                        </Table>
+                      </TableContainer>
+                    )}
+                  </ReportSection>
+
+                  <ReportSection
+                    title="Unresolved colours"
+                    count={unresolvedColors.length}
+                    accentColor="orange"
+                    maxH="420px"
+                  >
+                    {unresolvedColors.length === 0 ? (
+                      <EmptyNote text="Every matched article's colours resolved cleanly." />
+                    ) : (
+                      <TableContainer>
+                        <Table variant="simple" size="sm">
+                          <Thead position="sticky" top={0} bg="white">
+                            <Tr>
+                              <Th>Article</Th>
+                              <Th>Colour code</Th>
+                              <Th>Suggestions</Th>
+                              <Th>Rows</Th>
+                              <Th>Product</Th>
+                              <Th>Action</Th>
+                            </Tr>
+                          </Thead>
+                          <Tbody>
+                            {unresolvedColors.map((u, idx) => {
+                              const key = colorRowKey(u);
+                              const resolved = resolvedKeys.has(key);
+                              return (
+                                <Tr key={`${u.productId}-${u.colorCode}-${idx}`}>
+                                  <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
+                                    {u.article}
+                                  </Td>
+                                  <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
+                                    {u.colorCode}
+                                  </Td>
+                                  <Td>
+                                    <SuggestionList items={u.suggestions} />
+                                  </Td>
+                                  <Td fontSize="xs" color="gray.500">
+                                    {u.rows?.join(", ")}
+                                  </Td>
+                                  <Td>
+                                    {u.productId ? (
+                                      <Link to={`/product/${u.productId}`} target="_blank" rel="noopener noreferrer">
+                                        <Text as="span" color="blue.500" textDecoration="underline" fontSize="sm">
+                                          View product
+                                        </Text>
+                                      </Link>
+                                    ) : (
+                                      "—"
+                                    )}
+                                  </Td>
+                                  <Td>
+                                    {resolved ? (
+                                      <Badge colorScheme="green" fontSize="0.65rem">
+                                        resolved — re-run to confirm
+                                      </Badge>
+                                    ) : (
+                                      <Button
+                                        size="xs"
+                                        colorScheme="purple"
+                                        variant="outline"
+                                        isDisabled={!u.productId}
+                                        onClick={() => handleResolveColorClick(u)}
+                                        isLoading={loadingRowKey === key}
+                                        loadingText="Loading"
+                                      >
+                                        Resolve colour
+                                      </Button>
+                                    )}
+                                  </Td>
+                                </Tr>
+                              );
+                            })}
+                          </Tbody>
+                        </Table>
+                      </TableContainer>
+                    )}
+                  </ReportSection>
+                </SimpleGrid>
+              </Box>
+
               <ReportSection
                 title="Going out of stock"
                 count={sweep.length}
                 accentColor={sweepWillBeSkipped ? "orange" : "red"}
+                description="Destructive: colours absent from this file, on an article the file otherwise fully resolved, get cleared to zero if you apply."
               >
                 {sweepWillBeSkipped && (
                   <Alert status="warning" fontSize="sm">
@@ -622,144 +878,12 @@ const StockImport = () => {
               </ReportSection>
 
               <ReportSection
-                title="Unmatched articles"
-                count={unmatchedArticles.length}
-                accentColor="orange"
+                title="Blocked"
+                count={blockedEntries.length}
+                accentColor="gray"
+                description="Can't be fixed from this screen — each is ambiguous between duplicate catalog documents for the article, and stays blocked until those documents are merged. No action is offered here."
               >
-                {unmatchedArticles.length === 0 ? (
-                  <EmptyNote text="Every article in the file matched a catalog product." />
-                ) : (
-                  <TableContainer>
-                    <Table variant="simple" size="sm">
-                      <Thead position="sticky" top={0} bg="white">
-                        <Tr>
-                          <Th>Article</Th>
-                          <Th>Rows</Th>
-                          <Th>Suggestions</Th>
-                          <Th>Action</Th>
-                        </Tr>
-                      </Thead>
-                      <Tbody>
-                        {unmatchedArticles.map((u) => {
-                          const key = unmatchedKey(u);
-                          const resolved = resolvedKeys.has(key);
-                          return (
-                            <Tr key={u.article}>
-                              <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
-                                {u.article}
-                              </Td>
-                              <Td fontSize="xs" color="gray.500">
-                                {u.rows?.join(", ")}
-                              </Td>
-                              <Td>
-                                <SuggestionList items={u.suggestions} />
-                              </Td>
-                              <Td>
-                                {resolved ? (
-                                  <Badge colorScheme="green" fontSize="0.65rem">
-                                    resolved — re-run to confirm
-                                  </Badge>
-                                ) : (
-                                  <Button
-                                    size="xs"
-                                    colorScheme="orange"
-                                    variant="outline"
-                                    onClick={() => handleCreateClick(u)}
-                                    isLoading={loadingRowKey === key}
-                                    loadingText="Checking"
-                                  >
-                                    Create product
-                                  </Button>
-                                )}
-                              </Td>
-                            </Tr>
-                          );
-                        })}
-                      </Tbody>
-                    </Table>
-                  </TableContainer>
-                )}
-              </ReportSection>
-
-              <ReportSection
-                title="Unresolved colours"
-                count={unresolvedColors.length}
-                accentColor="orange"
-              >
-                {unresolvedColors.length === 0 ? (
-                  <EmptyNote text="Every matched article's colours resolved cleanly." />
-                ) : (
-                  <TableContainer>
-                    <Table variant="simple" size="sm">
-                      <Thead position="sticky" top={0} bg="white">
-                        <Tr>
-                          <Th>Article</Th>
-                          <Th>Colour code</Th>
-                          <Th>Suggestions</Th>
-                          <Th>Rows</Th>
-                          <Th>Product</Th>
-                          <Th>Action</Th>
-                        </Tr>
-                      </Thead>
-                      <Tbody>
-                        {unresolvedColors.map((u, idx) => {
-                          const key = colorRowKey(u);
-                          const resolved = resolvedKeys.has(key);
-                          return (
-                            <Tr key={`${u.productId}-${u.colorCode}-${idx}`}>
-                              <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
-                                {u.article}
-                              </Td>
-                              <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
-                                {u.colorCode}
-                              </Td>
-                              <Td>
-                                <SuggestionList items={u.suggestions} />
-                              </Td>
-                              <Td fontSize="xs" color="gray.500">
-                                {u.rows?.join(", ")}
-                              </Td>
-                              <Td>
-                                {u.productId ? (
-                                  <Link to={`/product/${u.productId}`} target="_blank" rel="noopener noreferrer">
-                                    <Text as="span" color="blue.500" textDecoration="underline" fontSize="sm">
-                                      View product
-                                    </Text>
-                                  </Link>
-                                ) : (
-                                  "—"
-                                )}
-                              </Td>
-                              <Td>
-                                {resolved ? (
-                                  <Badge colorScheme="green" fontSize="0.65rem">
-                                    resolved — re-run to confirm
-                                  </Badge>
-                                ) : (
-                                  <Button
-                                    size="xs"
-                                    colorScheme="purple"
-                                    variant="outline"
-                                    isDisabled={!u.productId}
-                                    onClick={() => handleResolveColorClick(u)}
-                                    isLoading={loadingRowKey === key}
-                                    loadingText="Loading"
-                                  >
-                                    Resolve colour
-                                  </Button>
-                                )}
-                              </Td>
-                            </Tr>
-                          );
-                        })}
-                      </Tbody>
-                    </Table>
-                  </TableContainer>
-                )}
-              </ReportSection>
-
-              <ReportSection title="Blocked rows" count={blockedRows.length} accentColor="gray">
-                {blockedRows.length === 0 ? (
+                {blockedEntries.length === 0 ? (
                   <EmptyNote text="No rows are blocked on duplicate catalog documents." />
                 ) : (
                   <TableContainer>
@@ -774,8 +898,8 @@ const StockImport = () => {
                         </Tr>
                       </Thead>
                       <Tbody>
-                        {blockedRows.map((b, idx) => (
-                          <Tr key={`${b.article}-${b.colorCode}-${b.lineNo}-${idx}`}>
+                        {blockedEntries.map((b) => (
+                          <Tr key={b.key}>
                             <Td>{b.article}</Td>
                             <Td>{b.colorCode}</Td>
                             <Td>{b.size}</Td>
@@ -783,9 +907,7 @@ const StockImport = () => {
                               {b.lineNo}
                             </Td>
                             <Td fontSize="xs" color="gray.500">
-                              Ambiguous across {b.candidateProductIds?.length ?? "multiple"} catalog
-                              documents for this article — needs the duplicate-document merge
-                              before it can be resolved here.
+                              {b.note}
                             </Td>
                           </Tr>
                         ))}
@@ -795,12 +917,12 @@ const StockImport = () => {
                 )}
               </ReportSection>
 
-              <ReportSection title="Warnings" count={warnings.length} accentColor="yellow">
-                {warnings.length === 0 ? (
+              <ReportSection title="Warnings" count={otherWarnings.length} accentColor="yellow">
+                {otherWarnings.length === 0 ? (
                   <EmptyNote text="No warnings for this file." />
                 ) : (
                   <VStack align="stretch" spacing={0} divider={<Divider />} p={3}>
-                    {warnings.map((w, idx) => {
+                    {otherWarnings.map((w, idx) => {
                       const described = describeWarning(w);
                       return (
                         <Box key={idx} py={2}>
