@@ -45,6 +45,14 @@ const authHeaders = () => ({
 const errorMessage = (err, fallback) =>
   err?.response?.data?.message || err?.response?.data?.msg || fallback;
 
+// Labels a change's `reason` field so a swept colour (cleared to zero for
+// being absent from the file on a fully-resolved article) is never
+// indistinguishable from a colour the file actually reported a quantity for.
+const reasonBadge = (reason) =>
+  reason === "sweep"
+    ? { label: "Swept to zero", colorScheme: "red" }
+    : { label: "Matched row", colorScheme: "blue" };
+
 // Describes the in-stock transition between a change's before/after state.
 const stockTransition = (before, after) => {
   const wasIn = Boolean(before?.inStock);
@@ -242,7 +250,10 @@ const StockImport = () => {
         isClosable: true,
       });
     } catch (err) {
-      const message = errorMessage(err, "Applying the import failed. No changes were saved.");
+      const message = errorMessage(
+        err,
+        "Applying the import failed partway through. The catalog may have been partly updated - re-run the preview before trying again so you can see exactly what still needs to change."
+      );
       setErrorText(message);
       toast({
         title: "Apply failed",
@@ -632,9 +643,14 @@ const AppliedView = ({ applied, onStartOver }) => {
         </Alert>
       )}
 
-      <SimpleGrid columns={{ base: 2, md: 3 }} spacing={3}>
+      <SimpleGrid columns={{ base: 2, md: 4 }} spacing={3}>
         <SummaryStat label="Rows parsed" value={counts.rows ?? 0} />
         <SummaryStat label="Colours changed" value={changes.length} colorScheme="blue" />
+        <SummaryStat
+          label="Colours swept to zero"
+          value={counts.swept ?? 0}
+          colorScheme={counts.swept ? "red" : "gray"}
+        />
         <SummaryStat label="Warnings" value={warnings.length} colorScheme="yellow" />
       </SimpleGrid>
 
@@ -651,11 +667,13 @@ const AppliedView = ({ applied, onStartOver }) => {
                   <Th isNumeric>Before Qty</Th>
                   <Th isNumeric>After Qty</Th>
                   <Th>In-stock</Th>
+                  <Th>Reason</Th>
                 </Tr>
               </Thead>
               <Tbody>
                 {changes.map((c) => {
                   const transition = stockTransition(c.before, c.after);
+                  const reason = reasonBadge(c.reason);
                   return (
                     <Tr key={`${c.productId}-${c.color}`}>
                       <Td>{c.article}</Td>
@@ -666,6 +684,9 @@ const AppliedView = ({ applied, onStartOver }) => {
                       </Td>
                       <Td>
                         <Badge colorScheme={transition.colorScheme}>{transition.label}</Badge>
+                      </Td>
+                      <Td>
+                        <Badge colorScheme={reason.colorScheme}>{reason.label}</Badge>
                       </Td>
                     </Tr>
                   );

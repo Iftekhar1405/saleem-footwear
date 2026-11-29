@@ -12,6 +12,7 @@ import {
   Megaphone,
   IndianRupee,
   CalendarClock,
+  UploadCloud,
 } from "lucide-react";
 import { URL } from "../../context/url";
 
@@ -22,6 +23,7 @@ const CARDS = [
   { to: "/customers",       Icon: Users,       label: "All Customers",   iconColor: "purple.500", iconBg: "purple.50", countKey: "totalDealers" },
   { to: "/edit-products",   Icon: ShoppingBag, label: "Edit Products",   iconColor: "blue.500",   iconBg: "blue.50"    },
   { to: "/promotions",      Icon: Megaphone,   label: "Promotions",      iconColor: "pink.500",   iconBg: "pink.50"    },
+  { to: "/stock-import",    Icon: UploadCloud, label: "Stock Import",    iconColor: "teal.500",   iconBg: "teal.50"    },
 ];
 
 const formatMoney = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;

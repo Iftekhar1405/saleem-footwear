@@ -34,7 +34,8 @@ export const ROUTES = {
   PENDING_ORDERS: '/pending-orders',
   REJECTED_ORDERS: '/rejected-orders',
   EDIT_PRODUCTS: '/edit-products',
-  
+  STOCK_IMPORT: '/stock-import',
+
   // Authority/Employee Routes
   ADD_PRODUCT: '/addproduct',
 };
