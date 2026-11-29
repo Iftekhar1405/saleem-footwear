@@ -490,7 +490,6 @@ function AddProduct({ initialValues, onCreated, embedded } = {}) {
 
       if (embedded) {
         onCreated?.(response.data?.product);
-        return;
       }
 
       // Reset form
