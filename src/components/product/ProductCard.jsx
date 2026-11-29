@@ -397,7 +397,7 @@ const ProductCard = () => {
                   Object.keys(product.colors).map((color, idx) => (
                     <Button
                       key={color}
-                      disabled={!product.colorsStock[idx].inStock}
+                      disabled={!(product.colorsStock?.find(cs => cs.color === color)?.inStock ?? true)}
                       variant={selectedColor === color ? "solid" : "outline"}
                       colorScheme="red"
                       onClick={() => setSelectedColor(color)}
