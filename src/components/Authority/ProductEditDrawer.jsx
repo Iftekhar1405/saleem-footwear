@@ -167,17 +167,53 @@ const ProductEditDrawer = ({ product, isOpen, onClose, onSave }) => {
     setEdited((prev) => {
       // Rebuild the colors object preserving insertion order so the renamed
       // key stays in place (avoids the list reordering while typing).
+      //
+      // newName can already exist (e.g. renaming one colour onto another to
+      // merge them, or onto a pre-added placeholder). A plain assignment
+      // loop would let whichever key is visited last in Object.keys() order
+      // silently win and discard the other colour's images. Instead: when
+      // there's a genuine collision, keep whichever image list is non-empty
+      // (or merge both, de-duplicated, if both have images) so a rename
+      // never destroys catalog images.
+      const collision = newName !== oldName && Object.prototype.hasOwnProperty.call(prev.colors, newName);
+      const oldImages = prev.colors[oldName] || [];
+      const mergedImages = collision
+        ? [...new Set([...(prev.colors[newName] || []), ...oldImages])]
+        : oldImages;
+
+      // Single pass, writing the merged result at oldName's original slot
+      // (not appended at the end) so the row being renamed doesn't jump to
+      // the bottom of the list on every keystroke — the behaviour the
+      // original comment above was guarding.
       const colors = {};
       Object.keys(prev.colors).forEach((key) => {
-        colors[key === oldName ? newName : key] = prev.colors[key];
+        if (key === oldName) {
+          colors[newName] = mergedImages;
+          return;
+        }
+        if (collision && key === newName) return; // merged in at oldName's slot above
+        colors[key] = prev.colors[key];
       });
-      return {
-        ...prev,
-        colors,
-        colorsStock: (prev.colorsStock || []).map((s) =>
-          s.color === oldName ? { ...s, color: newName } : s
-        ),
-      };
+
+      // Same collision risk on colorsStock: rename then de-duplicate by
+      // colour name so two entries can never both claim `newName` — keep a
+      // colour in-stock if either source entry was.
+      const renamedStock = (prev.colorsStock || []).map((s) =>
+        s.color === oldName ? { ...s, color: newName } : s
+      );
+      const colorsStock = [];
+      const stockIndexByColor = new Map();
+      for (const entry of renamedStock) {
+        if (stockIndexByColor.has(entry.color)) {
+          const existing = colorsStock[stockIndexByColor.get(entry.color)];
+          existing.inStock = existing.inStock || entry.inStock;
+        } else {
+          stockIndexByColor.set(entry.color, colorsStock.length);
+          colorsStock.push({ ...entry });
+        }
+      }
+
+      return { ...prev, colors, colorsStock };
     });
   };
 

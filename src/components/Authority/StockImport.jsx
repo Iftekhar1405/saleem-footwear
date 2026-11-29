@@ -837,7 +837,14 @@ const StockImport = () => {
           any of these. */}
 
       {createDrawer && (
-        <Drawer isOpen onClose={() => setCreateDrawer(null)} size="full" placement="right">
+        <Drawer
+          isOpen
+          onClose={() => setCreateDrawer(null)}
+          size="full"
+          placement="right"
+          closeOnOverlayClick={false}
+          closeOnEsc={false}
+        >
           <DrawerOverlay />
           <DrawerContent>
             <DrawerCloseButton />
@@ -881,17 +888,26 @@ const StockImport = () => {
             </AlertDialogHeader>
             <AlertDialogBody>
               <Text mb={2}>
+                A search for article &quot;{duplicateConfirm?.entry.article}&quot; found{" "}
                 {duplicateConfirm?.matches.length || 0} catalog product
-                {(duplicateConfirm?.matches.length || 0) === 1 ? "" : "s"} already match article
-                &quot;{duplicateConfirm?.entry.article}&quot;:
+                {(duplicateConfirm?.matches.length || 0) === 1
+                  ? " that contains or looks like it"
+                  : "s that contain or look like it"}{" "}
+                — a loose text match, not necessarily an exact one. Review the list before
+                assuming any of these is really a clash:
               </Text>
-              <VStack align="stretch" spacing={1} mb={3}>
+              <VStack align="stretch" spacing={1} mb={1}>
                 {(duplicateConfirm?.matches || []).slice(0, 5).map((p) => (
                   <Text key={p._id} fontSize="sm" color="gray.700">
                     {p.article} — {p.brand || "no brand"} ({p._id})
                   </Text>
                 ))}
               </VStack>
+              {(duplicateConfirm?.matches.length || 0) > 5 && (
+                <Text fontSize="xs" color="gray.500" mb={2}>
+                  Showing 5 of {duplicateConfirm.matches.length}.
+                </Text>
+              )}
               <Text fontSize="sm" color="gray.600">
                 Creating a new product anyway adds a second document for this article, which
                 feeds the exact duplicate-document problem that blocks rows from being resolved.
