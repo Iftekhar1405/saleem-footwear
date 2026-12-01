@@ -17,6 +17,7 @@ export const ROUTES = {
   CATALOG: '/catelog',
   
   // Product Routes
+  PRODUCTS: '/products',
   PRODUCT_DETAIL: '/product/:id',
   CATEGORY_GRID: '/category-grid/:category',
   SEARCH: '/search',

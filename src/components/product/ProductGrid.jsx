@@ -513,6 +513,20 @@ const ProductGrid = () => {
           />
         </MotionHeading>
 
+        <Flex justify="center" mt={-4} mb={{ base: 5, md: 6 }}>
+          <Link to="/products">
+            <Text
+              as="span"
+              fontSize="sm"
+              fontWeight="600"
+              color="red.500"
+              _hover={{ textDecoration: "underline" }}
+            >
+              Browse &amp; filter all products →
+            </Text>
+          </Link>
+        </Flex>
+
         <MotionGrid
           templateColumns={columns}
           gap={{ base: 4, md: 6 }}
@@ -601,4 +615,5 @@ const ProductGrid = () => {
   );
 };
 
+export { ProductCard, ProductCardSkeleton };
 export default ProductGrid;

@@ -57,6 +57,7 @@ import {
   TermsAndConditions,
   PrivacyPolicy,
   Explore,
+  Products,
 } from "./pages";
 
 // Other Components
@@ -92,6 +93,7 @@ const router = createBrowserRouter(
       />
       <Route path="search" element={<SearchBar />} />
       <Route path="explore" element={<Explore />} />
+      <Route path="products" element={<Products />} />
       <Route path="category-grid/:category" element={<CategorizedProducts />} />
       <Route path="login" element={<Login />} />
       <Route path="contact-us" element={<ContactUs />} />

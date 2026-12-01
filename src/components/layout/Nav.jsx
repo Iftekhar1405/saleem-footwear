@@ -184,6 +184,7 @@ function Nav() {
   };
 
   const navItems = [
+    { path: "/products", label: "PRODUCTS", roles: ["all"] },
     { path: "/orders", label: "ORDERS", roles: ["all"] },
     { path: "/catalog", label: "CATALOGUE", roles: ["all"] },
     { path: "/register", label: "REGISTER", roles: ["admin"] },

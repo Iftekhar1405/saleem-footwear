@@ -1,7 +1,7 @@
 import {
   DeleteIcon,
+  DownloadIcon,
   EditIcon,
-  SearchIcon,
 } from "@chakra-ui/icons";
 import {
   AlertDialog,
@@ -17,9 +17,6 @@ import {
   HStack,
   IconButton,
   Image,
-  Input,
-  InputGroup,
-  InputLeftElement,
   SimpleGrid,
   Spinner,
   Text,
@@ -29,65 +26,12 @@ import {
   VStack,
 } from "@chakra-ui/react";
 import axios from "axios";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { URL } from "../../context/url";
 import ProductEditDrawer, { swatchColor } from "./ProductEditDrawer";
-
-// ─── Data fetching hook ───────────────────────────────────────────────────────
-
-const useFetchData = (url, limit = 20) => {
-  const [data, setData] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
-  const pageRef = useRef(1);
-
-  const fetchData = useCallback(
-    async (page) => {
-      if (loading || !hasMore) return;
-      setLoading(true);
-      try {
-        const response = await axios.get(url, {
-          params: { page, limit },
-          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-        });
-        if (response.data.products.length === 0) {
-          setHasMore(false);
-        } else {
-          setData((prev) => [...prev, ...response.data.products]);
-        }
-      } catch {
-        setError(true);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [url, limit]
-  );
-
-  useEffect(() => {
-    setData([]);
-    pageRef.current = 1;
-    setHasMore(true);
-    fetchData(pageRef.current);
-  }, [url]);
-
-  const handleScroll = useCallback(() => {
-    if (document.documentElement.scrollHeight <= window.innerHeight) return;
-    const scrollableHeight = document.documentElement.scrollHeight - window.innerHeight;
-    if (window.scrollY >= scrollableHeight - 200 && window.scrollY > 0 && !loading && hasMore) {
-      pageRef.current += 1;
-      fetchData(pageRef.current);
-    }
-  }, [loading, hasMore, fetchData]);
-
-  useEffect(() => {
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, [handleScroll]);
-
-  return { data, loading, error };
-};
+import ProductFilters from "../product/ProductFilters";
+import useProductFilters, { toApiParams } from "../../hooks/useProductFilters";
+import usePaginatedProducts from "../../hooks/usePaginatedProducts";
 
 // ─── Product Card ─────────────────────────────────────────────────────────────
 
@@ -231,11 +175,23 @@ const ProductCard = ({ product, onEdit, onDelete }) => {
           </HStack>
         )}
 
-        <Box mt="auto" pt={2} borderTop="1px solid" borderColor="gray.50">
+        <Flex mt="auto" pt={2} borderTop="1px solid" borderColor="gray.50" justify="space-between" align="center">
           <Text fontWeight="800" color="gray.900" fontSize="lg">
             ₹{product.price?.toLocaleString("en-IN")}
           </Text>
-        </Box>
+          {typeof product.totalQty === "number" && (
+            <Tooltip label="Total pairs across all colours" placement="top" hasArrow>
+              <Badge
+                colorScheme={product.totalQty === 0 ? "red" : product.totalQty <= 10 ? "orange" : "green"}
+                borderRadius="full"
+                px={2}
+                fontSize="11px"
+              >
+                {product.totalQty} pcs
+              </Badge>
+            </Tooltip>
+          )}
+        </Flex>
       </Box>
     </Box>
   );
@@ -244,12 +200,19 @@ const ProductCard = ({ product, onEdit, onDelete }) => {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const ProductGridAuth = () => {
-  const { data: products, loading, error } = useFetchData(`${URL}/products`);
-  const [productList, setProductList] = useState([]);
+  const { filters, setFilters, clearFilters, activeCount } = useProductFilters();
+  const params = useMemo(() => toApiParams(filters, { isAdmin: true }), [filters]);
+  const {
+    products: displayed,
+    setProducts,
+    total,
+    setTotal,
+    loading,
+    loadingMore,
+    error,
+  } = usePaginatedProducts(params);
   const [editingProduct, setEditingProduct] = useState(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState([]);
-  const [searching, setSearching] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const {
     isOpen: isDrawerOpen,
@@ -265,38 +228,34 @@ const ProductGridAuth = () => {
   const cancelRef = useRef();
   const toast = useToast();
 
-  useEffect(() => {
-    setProductList(products);
-  }, [products]);
-
-  // Server-side search across the full catalog (debounced) — the old client
-  // filter only saw the infinitely-scrolled pages, so it missed products that
-  // weren't loaded yet.
-  useEffect(() => {
-    const q = searchQuery.trim();
-    if (!q) {
-      setSearchResults([]);
-      return undefined;
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const res = await axios.get(`${URL}/products/export`, {
+        params,
+        responseType: "blob",
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+      });
+      const href = window.URL.createObjectURL(res.data);
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = `products-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(href);
+    } catch (err) {
+      toast({
+        title: "Export failed",
+        description: err.response?.status === 401 ? "Please sign in again." : err.message,
+        status: "error",
+        duration: 3000,
+        isClosable: true,
+      });
+    } finally {
+      setExporting(false);
     }
-    const timer = setTimeout(async () => {
-      setSearching(true);
-      try {
-        const { data } = await axios.get(`${URL}/products`, {
-          params: { search: q, limit: 100 },
-          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-        });
-        setSearchResults(data.products || []);
-      } catch {
-        setSearchResults([]);
-      } finally {
-        setSearching(false);
-      }
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
-
-  const trimmedSearch = searchQuery.trim();
-  const displayed = trimmedSearch ? searchResults : productList;
+  };
 
   const handleEdit = (product) => {
     setEditingProduct(product);
@@ -316,10 +275,9 @@ const ProductGridAuth = () => {
         edited,
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      const applyUpdate = (list) =>
-        list.map((p) => (p._id === edited._id ? data.data : p));
-      setProductList(applyUpdate);
-      setSearchResults(applyUpdate);
+      const prev = displayed.find((p) => p._id === edited._id);
+      const updated = { ...data.data, totalQty: prev?.totalQty };
+      setProducts((list) => list.map((p) => (p._id === edited._id ? updated : p)));
       closeDrawer();
       toast({
         title: "Product updated",
@@ -344,9 +302,8 @@ const ProductGridAuth = () => {
       await axios.delete(`${URL}/products/${deletingId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const removeDeleted = (list) => list.filter((p) => p._id !== deletingId);
-      setProductList(removeDeleted);
-      setSearchResults(removeDeleted);
+      setProducts((list) => list.filter((p) => p._id !== deletingId));
+      setTotal((t) => Math.max(t - 1, 0));
       toast({ title: "Product deleted", status: "success", duration: 2500, isClosable: true });
       setDeletingId(null);
       closeDelete();
@@ -361,7 +318,7 @@ const ProductGridAuth = () => {
     }
   };
 
-  if (loading && products.length === 0) {
+  if (loading && displayed.length === 0 && activeCount === 0) {
     return (
       <Flex justify="center" align="center" minH="60vh">
         <VStack spacing={3}>
@@ -372,7 +329,7 @@ const ProductGridAuth = () => {
     );
   }
 
-  if (error && products.length === 0) {
+  if (error && displayed.length === 0) {
     return (
       <Flex justify="center" align="center" minH="60vh">
         <VStack spacing={3}>
@@ -388,42 +345,45 @@ const ProductGridAuth = () => {
   return (
     <Box p={{ base: 4, md: 8 }} bg="gray.50" minH="100vh">
       {/* Header */}
-      <Flex justify="space-between" align="flex-start" mb={7} flexWrap="wrap" gap={4}>
-        <Box>
-          <Text fontSize="2xl" fontWeight="800" color="gray.800" letterSpacing="-0.5px">
-            Product Catalog
-          </Text>
-          <Text color="gray.400" fontSize="sm" mt={0.5}>
-            {displayed.length} product{displayed.length !== 1 ? "s" : ""}
-            {trimmedSearch ? " match your search" : " total"}
-          </Text>
-        </Box>
-        <InputGroup maxW="300px" size="sm">
-          <InputLeftElement color="gray.400" pointerEvents="none">
-            <SearchIcon />
-          </InputLeftElement>
-          <Input
-            placeholder="Search article, brand, category…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            bg="white"
-            border="1px solid"
-            borderColor="gray.200"
-            borderRadius="10px"
-            _focus={{ borderColor: "blue.400", boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)" }}
-          />
-        </InputGroup>
-      </Flex>
+      <Box mb={5}>
+        <Text fontSize="2xl" fontWeight="800" color="gray.800" letterSpacing="-0.5px">
+          Product Catalog
+        </Text>
+        <Text color="gray.400" fontSize="sm" mt={0.5}>
+          Filter by category, stock status and quantity. Export downloads every matching product.
+        </Text>
+      </Box>
 
-      {/* Loading more / searching */}
-      {((loading && productList.length > 0) || searching) && (
+      <ProductFilters
+        filters={filters}
+        setFilters={setFilters}
+        clearFilters={clearFilters}
+        activeCount={activeCount}
+        total={loading ? undefined : total}
+        isAdmin
+        actions={
+          <Button
+            size="sm"
+            colorScheme="green"
+            leftIcon={<DownloadIcon />}
+            onClick={handleExport}
+            isLoading={exporting}
+            loadingText="Exporting"
+            isDisabled={!loading && total === 0}
+          >
+            Export sheet
+          </Button>
+        }
+      />
+
+      {loading && (
         <Flex justify="center" mb={5}>
           <Spinner size="sm" color="blue.400" />
         </Flex>
       )}
 
       {/* Grid */}
-      {displayed.length > 0 ? (
+      {!loading && displayed.length > 0 ? (
         <SimpleGrid columns={{ base: 1, sm: 2, md: 3, lg: 4 }} spacing={5}>
           {displayed.map((product) => (
             <ProductCard
@@ -435,14 +395,19 @@ const ProductGridAuth = () => {
           ))}
         </SimpleGrid>
       ) : (
-        !loading &&
-        !searching && (
+        !loading && (
           <Flex justify="center" align="center" minH="40vh">
             <Text color="gray.400" fontSize="sm">
-              {trimmedSearch ? "No products match your search." : "No products found."}
+              {activeCount > 0 ? "No products match these filters." : "No products found."}
             </Text>
           </Flex>
         )
+      )}
+
+      {loadingMore && (
+        <Flex justify="center" py={6}>
+          <Spinner size="sm" color="blue.400" />
+        </Flex>
       )}
 
       {/* Edit Drawer */}
