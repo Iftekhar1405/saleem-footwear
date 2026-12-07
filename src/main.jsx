@@ -12,6 +12,7 @@ import { ChakraProvider } from "@chakra-ui/react";
 import {
   createBrowserRouter,
   createRoutesFromElements,
+  Navigate,
   Route,
   RouterProvider,
 } from "react-router-dom";
@@ -58,6 +59,7 @@ import {
   PrivacyPolicy,
   Explore,
   Products,
+  NotFound,
 } from "./pages";
 
 // Other Components
@@ -73,7 +75,7 @@ import RoleBasedRoute from "./RoleBasedRoutes.jsx";
  */
 const router = createBrowserRouter(
   createRoutesFromElements(
-    <Route path="/" element={<Layout />}>
+    <Route path="/" element={<Layout />} errorElement={<Layout errorPage />}>
       <Route path="product/:id" element={<ProductCard />} />
       <Route
         path="profile"
@@ -81,12 +83,10 @@ const router = createBrowserRouter(
       />
       <Route path="" element={<App />} />
       <Route path="cart" element={<ProtectedRoute element={<Cart />} />} />
-      <Route path="catelog" element={<PDFViewer />} />
+      <Route path="catalog" element={<PDFViewer />} />
+      <Route path="catelog" element={<Navigate to="/catalog" replace />} />
+      <Route path="shop" element={<Navigate to="/products" replace />} />
       <Route path="orders" element={<ProtectedRoute element={<Orders />} />} />
-      <Route
-        path="profile"
-        element={<ProtectedRoute element={<Profile />} />}
-      />
       <Route
         path="order-summary"
         element={<ProtectedRoute element={<OrderSummary />} />}
@@ -177,6 +177,7 @@ const router = createBrowserRouter(
           </RoleBasedRoute>
         }
       />
+      <Route path="*" element={<NotFound />} />
     </Route>
   )
 );

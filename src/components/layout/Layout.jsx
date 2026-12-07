@@ -13,9 +13,10 @@ import React, { useEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Header from "./Header";
 import Footer from "./Footer";
+import NotFound from "../../pages/NotFound";
 import "../../styles/components/layout.css";
 
-export function Layout() {
+export function Layout({ errorPage = false }) {
   const location = useLocation();
 
   // Reset scroll to the top whenever the route changes so a new page never
@@ -32,7 +33,7 @@ export function Layout() {
     <div className={shouldHideNavbar ? "no-header-layout" : "layout"}>
       {!shouldHideNavbar && <Header />}
       <main className="layout-main">
-        <Outlet />
+        {errorPage ? <NotFound /> : <Outlet />}
       </main>
       {!shouldHideNavbar && <Footer />}
     </div>

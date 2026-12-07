@@ -122,10 +122,10 @@ export default function ShopByBrand() {
             <Heading id="shop-by-brand" fontSize={{ base: "xl", md: "2xl" }} fontWeight="800" color="gray.800">
               Shop by brand
             </Heading>
-            <Text fontSize="sm" color="gray.500">Pick a brand to see its full range.</Text>
+            <Text fontSize="sm" color="gray.500" display={{ base: "none", sm: "block" }}>Pick a brand to see its full range.</Text>
           </Box>
           <Flex gap={2} align="center">
-            <Text as={Link} to="/products" fontSize="sm" fontWeight="600" color="red.500" mr={2} _hover={{ textDecoration: "underline" }}>
+            <Text as={Link} to="/products" fontSize="sm" fontWeight="600" color="red.500" mr={2} whiteSpace="nowrap" _hover={{ textDecoration: "underline" }}>
               All products →
             </Text>
             <IconButton display={{ base: "none", md: "inline-flex" }} size="sm" variant="outline" borderRadius="full" aria-label="Scroll brands left" icon={<ChevronLeftIcon />} onClick={() => scrollBy(-1)} />

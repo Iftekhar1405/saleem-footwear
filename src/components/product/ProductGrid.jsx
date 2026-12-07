@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import {
@@ -7,10 +7,7 @@ import {
   GridItem,
   Heading,
   Text,
-  Image,
   Flex,
-  Spinner,
-  useBreakpointValue,
   Skeleton,
   SkeletonText,
   Container,
@@ -24,12 +21,7 @@ import { URL } from "../../context/url";
 import altImage from "../images/altImage.jpeg"
 
 // Motion components configuration
-const MotionGrid = motion(Grid);
-const MotionGridItem = chakra(motion.div, {
-  shouldForwardProp: (prop) =>
-    isValidMotionProp(prop) || shouldForwardProp(prop),
-});
-const MotionHeading = chakra(motion.div, {
+const MotionGridItem = chakra(motion.article, {
   shouldForwardProp: (prop) =>
     isValidMotionProp(prop) || shouldForwardProp(prop),
 });
@@ -42,73 +34,25 @@ const MotionImage = chakra(motion.img, {
     isValidMotionProp(prop) || shouldForwardProp(prop),
 });
 
-// Custom hook for data fetching remains the same
-const useFetchData = (url, limit = 20) => {
+// Latest products for the landing page (single request, no infinite scroll).
+const useLatestProducts = (limit) => {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
-  const pageRef = useRef(1);
-
-  const fetchData = async (page, isInitialFetch = false) => {
-    if ((loadingMore && page > 1) || !hasMore) return;
-
-    if (isInitialFetch) {
-      setLoading(true);
-    } else {
-      setLoadingMore(true);
-    }
-
-    try {
-      const response = await axios.get(url, {
-        params: { page, limit },
-      });
-
-      if (response.data.products.length === 0) {
-        setHasMore(false);
-      } else {
-        const newProducts = response.data.products;
-        setData((prevData) => {
-          return page === 1 ? newProducts : [...prevData, ...newProducts];
-        });
-      }
-    } catch (err) {
-      setError(true);
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
-    }
-  };
 
   useEffect(() => {
-    fetchData(1, true);
-  }, [url]);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      const scrollableHeight =
-        document.documentElement.scrollHeight - window.innerHeight;
-      const currentScrollPosition = window.scrollY;
-
-      if (
-        currentScrollPosition >= scrollableHeight * 0.85 &&
-        hasMore &&
-        !loading &&
-        !loadingMore
-      ) {
-        pageRef.current += 1;
-        fetchData(pageRef.current, false);
-      }
+    let alive = true;
+    axios
+      .get(`${URL}/products`, { params: { page: 1, limit } })
+      .then((res) => alive && setData(res.data.products || []))
+      .catch(() => alive && setError(true))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
     };
+  }, [limit]);
 
-    if (hasMore) {
-      window.addEventListener("scroll", handleScroll);
-    }
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, [hasMore, loading, loadingMore]);
-
-  return { data, loading, loadingMore, error, hasMore };
+  return { data, loading, error };
 };
 
 // Enhanced ProductCard Component - Fixed hooks issue
@@ -136,11 +80,10 @@ const ProductCard = ({ product, index }) => {
 
   return (
     <MotionGridItem
-      as="article"
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay: animationDelay, ease: "easeOut" }}
-      whilehover={{ y: -8, transition: { duration: 0.2 } }}
+      whileHover={{ y: -6, transition: { duration: 0.2 } }}
       borderRadius="xl"
       overflow="hidden"
       bg={bgColor}
@@ -193,8 +136,12 @@ const ProductCard = ({ product, index }) => {
           />
 
           <MotionImage
-            src={ product.images[0] }
-            alt={altImage}
+            src={product.images?.[0] || altImage}
+            alt={`${product.brand || ""} ${product.article || ""}`.trim()}
+            loading="lazy"
+            onError={(e) => {
+              if (e.currentTarget.src !== altImage) e.currentTarget.src = altImage;
+            }}
             objectFit="contain"
             maxHeight={{ base: "160px", sm: "180px", md: "220px" }}
             width="100%"
@@ -424,191 +371,74 @@ const ProductCardSkeleton = () => {
   );
 };
 
-// Enhanced ProductGrid
+const LANDING_COUNT = 20;
+
+// Landing-page "Latest arrivals" grid with a link to the full, filterable list.
 const ProductGrid = () => {
-  const {
-    data: products,
-    loading,
-    loadingMore,
-    error,
-    hasMore,
-  } = useFetchData(`${URL}/products`);
-
-  // Always call hooks unconditionally
-  const columns =
-    useBreakpointValue({
-      base: "repeat(2, 1fr)",
-      sm: "repeat(2, 1fr)",
-      md: "repeat(3, 1fr)",
-      lg: "repeat(4, 1fr)",
-      xl: "repeat(5, 1fr)",
-    }) || "repeat(1, 1fr)"; // Provide fallback value
-
+  const { data: products, loading, error } = useLatestProducts(LANDING_COUNT);
   const bgGradient = useColorModeValue(
     "linear-gradient(to bottom, white, #f7f7f9)",
     "linear-gradient(to bottom, gray.900, gray.800)"
   );
 
-  // Get the skeleton count only once, at the top level
-  const skeletonCount =
-    useBreakpointValue({ base: 2, sm: 4, md: 6, lg: 8 }) || 4;
-  const skeletonArray = Array.from(
-    { length: skeletonCount },
-    (_, index) => index
-  );
-
-  // Render error state
-  if (error) {
-    return (
-      <Flex
-        justify="center"
-        align="center"
-        minH="50vh"
-        direction="column"
-        gap={3}
-      >
-        <MotionBox
-          animate={{ scale: [1, 1.05, 1], opacity: [0.5, 1, 0.5] }}
-          transition={{ repeat: Infinity, duration: 3 }}
-        >
-          <Heading as="h2" color="red.500">
-            Something went wrong
-          </Heading>
-        </MotionBox>
-        <Text>Please try refreshing the page</Text>
-      </Flex>
-    );
-  }
-
-  // Main render
   return (
-    <Box bgGradient={bgGradient} minHeight="100vh">
-      <Container maxW="8xl" py={{ base: 6, md: 10 }}>
-        <MotionHeading
-          as="h1"
-          fontSize={{ base: "2xl", md: "3xl", lg: "4xl" }}
-          fontWeight="800"
-          textAlign="center"
-          mb={{ base: 6, md: 8 }}
-          color="red.600"
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          letterSpacing="tight"
-          textTransform="uppercase"
-        >
-          Our Products
-          <MotionBox
-            as="span"
-            display="block"
-            height="4px"
-            bg="red.500"
-            width={{ base: "40px", md: "60px" }}
-            mx="auto"
-            mt={2}
-            borderRadius="full"
-            initial={{ width: "0px" }}
-            animate={{ width: ["0px", "60px"] }}
-            transition={{ delay: 0.5, duration: 0.6 }}
-          />
-        </MotionHeading>
-
-        <Flex justify="center" mt={-4} mb={{ base: 5, md: 6 }}>
+    <Box as="section" aria-labelledby="latest-products" bgGradient={bgGradient}>
+      <Container maxW="8xl" py={{ base: 8, md: 14 }}>
+        <Flex align="end" justify="space-between" mb={{ base: 5, md: 7 }} gap={3} wrap="wrap">
+          <Box>
+            <Text fontSize="xs" fontWeight="700" color="red.500" letterSpacing="0.14em" textTransform="uppercase">
+              Fresh in
+            </Text>
+            <Heading id="latest-products" fontSize={{ base: "xl", md: "2xl" }} fontWeight="800" color="gray.800">
+              Latest arrivals
+            </Heading>
+          </Box>
           <Link to="/products">
-            <Text
-              as="span"
-              fontSize="sm"
-              fontWeight="600"
-              color="red.500"
-              _hover={{ textDecoration: "underline" }}
-            >
+            <Text as="span" fontSize="sm" fontWeight="600" color="red.500" _hover={{ textDecoration: "underline" }}>
               Browse &amp; filter all products →
             </Text>
           </Link>
         </Flex>
 
-        <MotionGrid
-          templateColumns={columns}
-          gap={{ base: 4, md: 6 }}
-          p={{ base: 2, md: 4 }}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.3 }}
-        >
-          {products &&
-            products.length > 0 &&
-            products.map((product, index) => (
-              <ProductCard
-                key={`${product._id}-${index}`}
-                product={product}
-                index={index}
-              />
-            ))}
-
-          {/* Add placeholder skeletons at the bottom when loading more */}
-          {loadingMore &&
-            skeletonArray.map((index) => (
-              <ProductCardSkeleton key={`skeleton-${index}`} />
-            ))}
-        </MotionGrid>
-
-        {loading && (!products || products.length === 0) && (
-          <MotionGrid
-            templateColumns={columns}
-            gap={{ base: 4, md: 6 }}
-            p={{ base: 2, md: 4 }}
-            animate={{
-              y: [0, 5, 0],
-              transition: { repeat: Infinity, duration: 2 },
-            }}
-          >
-            {skeletonArray.map((index) => (
-              <ProductCardSkeleton key={`initial-skeleton-${index}`} />
-            ))}
-          </MotionGrid>
-        )}
-
-        {loadingMore && (
-          <Flex
-            justify="center"
-            mt={8}
-            mb={4}
-            direction="column"
-            align="center"
-            gap={2}
-          >
-            <MotionBox
-              animate={{
-                scale: [1, 1.1, 1],
-                opacity: [0.7, 1, 0.7],
-              }}
-              transition={{ repeat: Infinity, duration: 1.5 }}
-            >
-              <Spinner
-                size="md"
-                color="red.500"
-                thickness="3px"
-                speed="0.65s"
-              />
-            </MotionBox>
-            <Text color="gray.600" fontSize="sm" fontWeight="medium">
-              Loading more products...
-            </Text>
+        {error ? (
+          <Flex justify="center" align="center" minH="30vh" direction="column" gap={2}>
+            <Heading as="h3" size="md" color="red.500">Something went wrong</Heading>
+            <Text color="gray.500">Please try refreshing the page.</Text>
           </Flex>
+        ) : (
+          <Grid templateColumns={{ base: "repeat(2, 1fr)", md: "repeat(3, 1fr)", lg: "repeat(4, 1fr)", xl: "repeat(5, 1fr)" }} gap={{ base: 4, md: 6 }}>
+            {loading
+              ? Array.from({ length: 10 }, (_, i) => <ProductCardSkeleton key={i} />)
+              : products.map((product, index) => (
+                  <ProductCard key={product._id} product={product} index={index} />
+                ))}
+          </Grid>
         )}
 
-        {!hasMore && products && products.length > 0 && (
-          <MotionBox
-            textAlign="center"
-            mt={8}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <Text color="gray.500" fontSize="sm">
-              You've reached the end of our product catalog
-            </Text>
-          </MotionBox>
+        {!loading && !error && products.length > 0 && (
+          <Flex justify="center" mt={{ base: 8, md: 10 }}>
+            <Link to="/products">
+              <Box
+                as="span"
+                display="inline-flex"
+                alignItems="center"
+                gap={2}
+                px={7}
+                py={3}
+                borderRadius="full"
+                bg="red.500"
+                color="white"
+                fontWeight="700"
+                fontSize="sm"
+                letterSpacing="0.04em"
+                boxShadow="0 8px 20px rgba(229, 62, 62, 0.25)"
+                transition="all 0.2s"
+                _hover={{ bg: "red.600", transform: "translateY(-2px)" }}
+              >
+                View all products →
+              </Box>
+            </Link>
+          </Flex>
         )}
       </Container>
     </Box>

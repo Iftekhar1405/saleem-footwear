@@ -14,7 +14,7 @@ export const ROUTES = {
   TERMS_AND_CONDITIONS: '/terms-and-conditions',
   PRIVACY_POLICY: '/privacy-policy',
   CONTACT_US: '/contact-us',
-  CATALOG: '/catelog',
+  CATALOG: '/catalog',
   
   // Product Routes
   PRODUCTS: '/products',

@@ -13,6 +13,10 @@ import {
 } from "@chakra-ui/react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronLeftIcon, ChevronRightIcon } from "@chakra-ui/icons";
+import { Link as RouterLink } from "react-router-dom";
+import menImg from "../images/Men.webp";
+import womenImg from "../images/women.webp";
+import kidsImg from "../images/Kids.webp";
 
 function ModernFuturisticCarousel() {
   const carouselRef = useRef(null);
@@ -32,19 +36,22 @@ function ModernFuturisticCarousel() {
   // Images array for carousel
   const images = [
     {
-      src: "https://paragonfootwear.com/cdn/shop/files/Men.webp?height=619&v=1715769708&width=480",
+      src: menImg,
       alt: "Men's Collection",
       label: "Men's Collection",
+      to: "/products?gender=male",
     },
     {
-      src: "https://paragonfootwear.com/cdn/shop/files/women.webp?height=619&v=1715769717&width=480",
+      src: womenImg,
       alt: "Women's Collection",
       label: "Women's Collection",
+      to: "/products?gender=female",
     },
     {
-      src: "https://paragonfootwear.com/cdn/shop/files/Kids.webp?height=619&v=1715769727&width=480",
+      src: kidsImg,
       alt: "Kids Collection",
       label: "Kids' Collection",
+      to: "/products?gender=kids",
     },
   ];
 
@@ -193,6 +200,8 @@ function ModernFuturisticCarousel() {
                       </Heading>
                       
                       <Button
+                        as={RouterLink}
+                        to={image.to}
                         size={isMobile ? "sm" : "md"}
                         bg={buttonBg}
                         color="white"

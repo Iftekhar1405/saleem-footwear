@@ -26,12 +26,15 @@ import {
   VStack,
 } from "@chakra-ui/react";
 import axios from "axios";
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { URL } from "../../context/url";
 import ProductEditDrawer, { swatchColor } from "./ProductEditDrawer";
 import ProductFilters from "../product/ProductFilters";
 import useProductFilters, { toApiParams } from "../../hooks/useProductFilters";
 import usePaginatedProducts from "../../hooks/usePaginatedProducts";
+import Pagination from "../common/Pagination";
+
+const PAGE_SIZE = 24;
 
 // ─── Product Card ─────────────────────────────────────────────────────────────
 
@@ -200,17 +203,20 @@ const ProductCard = ({ product, onEdit, onDelete }) => {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const ProductGridAuth = () => {
-  const { filters, setFilters, clearFilters, activeCount } = useProductFilters();
+  const { filters, setFilters, clearFilters, activeCount, page, setPage } = useProductFilters();
   const params = useMemo(() => toApiParams(filters, { isAdmin: true }), [filters]);
   const {
     products: displayed,
     setProducts,
     total,
     setTotal,
+    totalPages,
     loading,
-    loadingMore,
     error,
-  } = usePaginatedProducts(params);
+  } = usePaginatedProducts(params, { page, limit: PAGE_SIZE });
+  useEffect(() => {
+    if (!loading && totalPages > 0 && page > totalPages) setPage(totalPages);
+  }, [loading, page, totalPages, setPage]);
   const [editingProduct, setEditingProduct] = useState(null);
   const [exporting, setExporting] = useState(false);
 
@@ -404,10 +410,8 @@ const ProductGridAuth = () => {
         )
       )}
 
-      {loadingMore && (
-        <Flex justify="center" py={6}>
-          <Spinner size="sm" color="blue.400" />
-        </Flex>
+      {!loading && (
+        <Pagination page={page} totalPages={totalPages} onChange={setPage} total={total} pageSize={PAGE_SIZE} />
       )}
 
       {/* Edit Drawer */}

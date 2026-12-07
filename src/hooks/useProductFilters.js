@@ -68,12 +68,18 @@ export default function useProductFilters() {
     return out;
   }, [searchParams]);
 
-  /** Set one or more keys; empty values are removed from the URL. */
+  const page = Math.max(parseInt(searchParams.get("page"), 10) || 1, 1);
+
+  /**
+   * Set one or more keys; empty values are removed from the URL. Any filter
+   * change jumps back to page 1.
+   */
   const setFilters = useCallback(
     (patch) => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          next.delete("page");
           for (const [key, value] of Object.entries(patch)) {
             if (value === undefined || value === null || String(value).trim() === "") next.delete(key);
             else next.set(key, String(value));
@@ -91,13 +97,28 @@ export default function useProductFilters() {
       (prev) => {
         const next = new URLSearchParams(prev);
         FILTER_KEYS.forEach((k) => next.delete(k));
+        next.delete("page");
         return next;
       },
       { replace: true }
     );
   }, [setSearchParams]);
 
+  /** Go to a page (pushes history so Back returns to the previous page). */
+  const setPage = useCallback(
+    (p) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (p > 1) next.set("page", String(p));
+        else next.delete("page");
+        return next;
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [setSearchParams]
+  );
+
   const activeCount = FILTER_KEYS.filter((k) => k !== "sort" && filters[k]).length;
 
-  return { filters, setFilters, clearFilters, activeCount };
+  return { filters, setFilters, clearFilters, activeCount, page, setPage };
 }

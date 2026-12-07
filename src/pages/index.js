@@ -8,3 +8,4 @@ export { default as ContactUs } from './ContactUs';
 export { default as PDFViewer } from './PDFViewer';
 export { default as Explore } from './Explore';
 export { default as Products } from './Products';
+export { default as NotFound } from './NotFound';

@@ -1,7 +1,7 @@
 /**
- * Infinite-scroll fetch of GET /products for a given set of query params.
- * Resets and refetches from page 1 whenever the params change, and ignores
- * responses from stale requests (e.g. a filter changed mid-flight).
+ * Fetch one page of GET /products for the given query params.
+ * Page-based (no infinite scroll): callers render a <Pagination> and change
+ * `page`. Responses from stale requests are ignored.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
@@ -12,71 +12,41 @@ const authHeaders = () => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-export default function usePaginatedProducts(params, { limit = 20 } = {}) {
+export default function usePaginatedProducts(params, { page = 1, limit = 24 } = {}) {
   const [products, setProducts] = useState([]);
   const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const key = JSON.stringify(params);
   const requestId = useRef(0);
-  const pageRef = useRef(1);
-  const busyRef = useRef(false);
 
-  const fetchPage = useCallback(
-    async (page) => {
-      const id = requestId.current;
-      busyRef.current = true;
-      if (page === 1) setLoading(true);
-      else setLoadingMore(true);
-      try {
-        const { data } = await axios.get(`${URL}/products`, {
-          params: { ...JSON.parse(key), page, limit },
-          headers: authHeaders(),
-        });
-        if (id !== requestId.current) return; // params changed meanwhile
-        const batch = data.products || [];
-        setProducts((prev) => (page === 1 ? batch : [...prev, ...batch]));
+  useEffect(() => {
+    const id = ++requestId.current;
+    setLoading(true);
+    axios
+      .get(`${URL}/products`, {
+        params: { ...JSON.parse(key), page, limit },
+        headers: authHeaders(),
+      })
+      .then(({ data }) => {
+        if (id !== requestId.current) return;
+        setProducts(data.products || []);
         setTotal(data.totalProducts ?? 0);
-        setHasMore(page < (data.totalPages ?? 1));
+        setTotalPages(data.totalPages ?? 1);
         setError(false);
-      } catch {
+      })
+      .catch(() => {
         if (id === requestId.current) setError(true);
-      } finally {
-        if (id === requestId.current) {
-          busyRef.current = false;
-          setLoading(false);
-          setLoadingMore(false);
-        }
-      }
-    },
-    [key, limit]
-  );
+      })
+      .finally(() => {
+        if (id === requestId.current) setLoading(false);
+      });
+  }, [key, page, limit, reloadKey]);
 
-  // Reset on param change.
-  useEffect(() => {
-    requestId.current += 1;
-    pageRef.current = 1;
-    setHasMore(true);
-    fetchPage(1);
-  }, [fetchPage]);
+  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
-  const loadMore = useCallback(() => {
-    if (busyRef.current || !hasMore) return;
-    pageRef.current += 1;
-    fetchPage(pageRef.current);
-  }, [hasMore, fetchPage]);
-
-  useEffect(() => {
-    const onScroll = () => {
-      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
-      if (scrollable > 0 && window.scrollY >= scrollable - 400) loadMore();
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [loadMore]);
-
-  return { products, setProducts, total, setTotal, loading, loadingMore, error, hasMore, loadMore };
+  return { products, setProducts, total, setTotal, totalPages, loading, error, reload };
 }

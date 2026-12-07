@@ -1,54 +1,52 @@
 /**
- * Products page (/products) — browsable, filterable catalog.
+ * Products page (/products) — browsable, filterable, paginated catalog.
  *
- * Filters live in the URL, e.g. /products?category=sports&stock=in, so a
- * customer can share the exact filtered view as a link.
+ * Filters and the page number live in the URL, e.g.
+ * /products?category=sports&stock=in&page=2, so a customer can share the
+ * exact view as a link.
  */
-import React, { useMemo } from "react";
-import {
-  Box,
-  Button,
-  Container,
-  Flex,
-  Grid,
-  Heading,
-  Spinner,
-  Text,
-  useBreakpointValue,
-} from "@chakra-ui/react";
+import { useEffect, useMemo } from "react";
+import { Box, Button, Container, Flex, Heading, SimpleGrid, Text } from "@chakra-ui/react";
 import { ProductCard, ProductCardSkeleton } from "../components/product/ProductGrid";
 import ProductFilters from "../components/product/ProductFilters";
+import Pagination from "../components/common/Pagination";
 import useProductFilters, { toApiParams } from "../hooks/useProductFilters";
 import usePaginatedProducts from "../hooks/usePaginatedProducts";
 
+const PAGE_SIZE = 24;
+const GRID_COLUMNS = { base: 2, md: 3, lg: 4, xl: 5 };
+
 export default function Products() {
   const isAdmin = localStorage.getItem("role") === "admin";
-  const { filters, setFilters, clearFilters, activeCount } = useProductFilters();
+  const { filters, setFilters, clearFilters, activeCount, page, setPage } = useProductFilters();
   const params = useMemo(() => toApiParams(filters, { isAdmin }), [filters, isAdmin]);
-  const { products, total, loading, loadingMore, error, hasMore } = usePaginatedProducts(params);
+  const { products, total, totalPages, loading, error, reload } = usePaginatedProducts(params, {
+    page,
+    limit: PAGE_SIZE,
+  });
 
-  const columns =
-    useBreakpointValue({
-      base: "repeat(2, 1fr)",
-      md: "repeat(3, 1fr)",
-      lg: "repeat(4, 1fr)",
-      xl: "repeat(5, 1fr)",
-    }) || "repeat(2, 1fr)";
+  // A shared link may point past the last page once the catalog changes.
+  useEffect(() => {
+    if (!loading && totalPages > 0 && page > totalPages) setPage(totalPages);
+  }, [loading, page, totalPages, setPage]);
+
+  const heading = filters.brand
+    ? `${filters.brand.toUpperCase()}`
+    : filters.category
+      ? filters.category
+      : "All products";
 
   return (
     <Box bg="gray.50" minH="100vh">
       <Container maxW="8xl" py={{ base: 6, md: 10 }}>
-        <Heading
-          as="h1"
-          fontSize={{ base: "2xl", md: "3xl" }}
-          fontWeight="800"
-          color="red.600"
-          textTransform="uppercase"
-          letterSpacing="tight"
-          mb={5}
-        >
-          Our Products
-        </Heading>
+        <Box mb={5}>
+          <Text fontSize="xs" fontWeight="700" color="red.500" letterSpacing="0.14em" textTransform="uppercase">
+            Shop
+          </Text>
+          <Heading as="h1" fontSize={{ base: "2xl", md: "3xl" }} fontWeight="800" color="gray.800" textTransform="capitalize">
+            {heading}
+          </Heading>
+        </Box>
 
         <ProductFilters
           filters={filters}
@@ -59,17 +57,17 @@ export default function Products() {
           isAdmin={isAdmin}
         />
 
-        {error && products.length === 0 ? (
+        {error ? (
           <Flex direction="column" align="center" py={20} gap={3}>
             <Text color="red.500" fontWeight="600">Couldn’t load products.</Text>
-            <Button size="sm" onClick={() => window.location.reload()}>Retry</Button>
+            <Button size="sm" onClick={reload}>Try again</Button>
           </Flex>
         ) : loading ? (
-          <Grid templateColumns={columns} gap={{ base: 4, md: 6 }}>
-            {Array.from({ length: 8 }, (_, i) => (
+          <SimpleGrid columns={GRID_COLUMNS} spacing={{ base: 4, md: 6 }}>
+            {Array.from({ length: 10 }, (_, i) => (
               <ProductCardSkeleton key={i} />
             ))}
-          </Grid>
+          </SimpleGrid>
         ) : products.length === 0 ? (
           <Flex direction="column" align="center" py={20} gap={3}>
             <Text color="gray.500">No products match these filters.</Text>
@@ -81,21 +79,12 @@ export default function Products() {
           </Flex>
         ) : (
           <>
-            <Grid templateColumns={columns} gap={{ base: 4, md: 6 }}>
+            <SimpleGrid columns={GRID_COLUMNS} spacing={{ base: 4, md: 6 }}>
               {products.map((p, i) => (
                 <ProductCard key={p._id} product={p} index={i} />
               ))}
-            </Grid>
-            {loadingMore && (
-              <Flex justify="center" py={8}>
-                <Spinner color="red.500" />
-              </Flex>
-            )}
-            {!hasMore && (
-              <Text textAlign="center" color="gray.400" fontSize="sm" mt={8}>
-                That’s everything for this view.
-              </Text>
-            )}
+            </SimpleGrid>
+            <Pagination page={page} totalPages={totalPages} onChange={setPage} total={total} pageSize={PAGE_SIZE} />
           </>
         )}
       </Container>
