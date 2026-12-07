@@ -1,7 +1,17 @@
+/**
+ * Cart page. Quantities are in sets (1 set = "Pair of 6"); every price shown
+ * comes from the backend cart (line price = per-pair price x 6 x sets), so the
+ * website, the app and placed orders always agree.
+ */
 import {
+  Badge,
   Box,
   Button,
+  Container,
+  Flex,
+  Heading,
   HStack,
+  IconButton,
   Image,
   Modal,
   ModalBody,
@@ -9,398 +19,225 @@ import {
   ModalFooter,
   ModalHeader,
   ModalOverlay,
+  Spinner,
   Text,
+  VStack,
   useDisclosure,
   useToast,
-  VStack,
 } from "@chakra-ui/react";
+import { AddIcon, DeleteIcon, MinusIcon } from "@chakra-ui/icons";
 import axios from "axios";
-import html2canvas from "html2canvas";
-import { jsPDF } from "jspdf";
-import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { URL } from "../../context/url";
-import "../../styles/components/cart.css";
-const token = localStorage.getItem("token");
+import { SET_LABEL, formatINR, formatSets, pairsForSets, setPrice } from "../../constants/pricing";
+
+const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem("token")}` });
 
 const Cart = () => {
-  const [cart, setCart] = useState([]);
-  const navigate = useNavigate();
-  const [userId, setUserId] = useState(null);
-  const [totalItems, setTotalItems] = useState(0);
-  const [totalPrice, setTotalPrice] = useState(0);
-  const [quantityChanges, setQuantityChanges] = useState({});
-
-  // Chakra Modal and Toast State
+  const [cart, setCart] = useState(null); // backend cart document
+  const [busyId, setBusyId] = useState(null);
+  const [placing, setPlacing] = useState(false);
   const { isOpen, onOpen, onClose } = useDisclosure();
-  const [orderConfirm, setOrderConfirm] = useState(false);
   const toast = useToast();
+  const navigate = useNavigate();
 
-  useEffect(() => {
-    const fetchCart = async () => {
-      try {
-        const headers = {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        };
-        const response = await axios.get(`${URL}/cart`, { headers });
-        const cartData = response.data.data.items || [];
+  const applyCart = (data) => {
+    setCart(data || { items: [], totalPrice: 0, totalItems: 0 });
+    window.dispatchEvent(new Event("cart-updated"));
+  };
 
-        const calculatedTotalPrice = cartData.reduce((acc, item) => {
-          const fullQuantity = item.itemSet.reduce(
-            (sum, setItem) => sum + setItem.lengths,
-            0
-          );
-          return acc + fullQuantity * item.productId.price;
-        }, 0);
-
-        setUserId(response.data.data.userId);
-        setTotalItems(response.data.data.totalItems);
-        setTotalPrice(calculatedTotalPrice);
-        setCart(cartData);
-      } catch (error) {
-        console.error("Error fetching cart data:", error);
-        setCart([]);
-      }
-    };
-
-    fetchCart();
+  const fetchCart = useCallback(async () => {
+    try {
+      const { data } = await axios.get(`${URL}/cart`, { headers: authHeaders() });
+      setCart(data.data);
+    } catch {
+      setCart({ items: [], totalPrice: 0, totalItems: 0 });
+    }
   }, []);
 
-  const removeItem = async (CartItemId) => {
+  useEffect(() => {
+    fetchCart();
+  }, [fetchCart]);
+
+  const setQuantity = async (itemId, sets) => {
+    if (sets < 1) return;
+    setBusyId(itemId);
     try {
-      const headers = {
-        Authorization: `Bearer ${token}`,
-      };
-      await axios.delete(`${URL}/cart/${CartItemId}`, { headers });
-      setCart(cart.filter((item) => item._id !== CartItemId));
-      window.dispatchEvent(new Event("cart-updated"));
-    } catch (error) {
-      console.error("Error removing item from cart:", error);
+      const { data } = await axios.patch(`${URL}/cart/${itemId}`, { quantity: sets }, { headers: authHeaders() });
+      applyCart(data.data);
+    } catch {
+      toast({ title: "Couldn't update quantity", status: "error", duration: 3000 });
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const handleQuantityChange = (CartItemId, increment) => {
-    const cartItem = cart.find((item) => item._id === CartItemId);
-    const itemSetLength = cartItem.itemSet.reduce(
-      (sum, setItem) => sum + setItem.lengths,
-      0
-    );
-
-    const newQuantity =
-      (quantityChanges[CartItemId] ?? itemSetLength) +
-      increment * itemSetLength;
-
-    if (newQuantity < itemSetLength) return;
-
-    setQuantityChanges((prev) => ({
-      ...prev,
-      [CartItemId]: newQuantity,
-    }));
-  };
-
-  const updateCartSummary = (updatedCart) => {
-    const calculatedTotalPrice = updatedCart.reduce((acc, item) => {
-      const fullQuantity = item.itemSet.reduce(
-        (sum, setItem) => sum + setItem.lengths,
-        0
-      );
-      return acc + fullQuantity * item.productId.price;
-    }, 0);
-
-    const calculatedTotalItems = updatedCart.reduce((acc, item) => {
-      const fullQuantity = item.itemSet.reduce(
-        (sum, setItem) => sum + setItem.lengths,
-        0
-      );
-      return acc + fullQuantity;
-    }, 0);
-
-    setTotalPrice(calculatedTotalPrice);
-    setTotalItems(calculatedTotalItems);
-  };
-
-  const updateQuantity = async (CartItemId) => {
-    const newQuantity = quantityChanges[CartItemId];
-
-    if (!newQuantity) return;
-
+  const removeItem = async (itemId) => {
+    setBusyId(itemId);
     try {
-      const headers = {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      };
-
-      await axios.patch(
-        `${URL}/cart/${CartItemId}`,
-        { quantity: newQuantity },
-        { headers }
-      );
-
-      const updatedCart = cart.map((item) =>
-        item._id === CartItemId ? { ...item, quantity: newQuantity } : item
-      );
-
-      setCart([...updatedCart]);
-      updateCartSummary(updatedCart);
-
-      setQuantityChanges((prev) => {
-        const updatedChanges = { ...prev };
-        delete updatedChanges[CartItemId];
-        return updatedChanges;
-      });
-    } catch (error) {
-      console.error("Error updating quantity:", error);
-      alert("Failed to update quantity. Please try again.");
+      const { data } = await axios.delete(`${URL}/cart/${itemId}`, { headers: authHeaders() });
+      applyCart(data.data);
+    } catch {
+      toast({ title: "Couldn't remove item", status: "error", duration: 3000 });
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const handlePdfDownload = () => {
-    if (cart.length > 0) {
-      const input = document.querySelector(".cart");
-      const originalColor = input.style.color;
-      input.style.color = "black";
-
-      html2canvas(input, { scale: 2, useCORS: true }).then((canvas) => {
-        const imgData = canvas.toDataURL("image/png");
-        const pdf = new jsPDF({
-          orientation: "portrait",
-          unit: "pt",
-          format: [canvas.width, canvas.height],
-        });
-        pdf.addImage(imgData, "PNG", 0, 0, canvas.width, canvas.height);
-        pdf.save("Cart.pdf");
-        input.style.color = originalColor;
-      });
-    }
-  };
-
-  const handleOrderNow = () => {
-    onOpen(); // Open the Chakra confirmation modal
-    console.log(cart)
-  };
-
-  const generateWhatsAppMessage = (order) => {
-    const items = order?.items?.length ? order.items : cart;
-    const total = order?.totalPrice ?? totalPrice;
-    const cartons = order?.totalItems ?? totalItems;
+  const whatsappMessage = (order) => {
     const orderId = order?._id ?? "";
     const adminUrl = orderId
       ? `https://salimfootwear.com/pending-orders?orderId=${encodeURIComponent(orderId)}`
       : "https://salimfootwear.com/pending-orders";
-
-    const itemDetails = items
-      .map((item, index) => {
-        const product = item.productId || {};
-        const brand = product.brand ?? "N/A";
-        const article = product.article ?? "N/A";
-        const itemSets = (item.itemSet || [])
-          .map((set) => `    - Size: ${set.size}, Pairs: ${set.lengths}`)
-          .join("\n");
-
-        return `Item ${index + 1}:
-  • Brand: ${brand}
-  • Article: ${article}
+    const items = (order?.items?.length ? order.items : cart.items)
+      .map((item, i) => {
+        const p = item.productId || {};
+        const sizes = (item.itemSet || []).map((s) => `    - Size: ${s.size}`).join("\n");
+        return `Item ${i + 1}:
+  • Brand: ${p.brand ?? "N/A"}
+  • Article: ${p.article ?? "N/A"}
   • Color: ${item.color}
-  • Quantity: ${item.quantity} carton(s)${itemSets ? `\n  • Sizes:\n${itemSets}` : ""}`;
+  • Quantity: ${formatSets(item.quantity)}${sizes ? `\n  • Sizes:\n${sizes}` : ""}`;
       })
       .join("\n\n");
+    const totalSets = order?.totalItems ?? cart.totalItems;
 
-    const message = `🛒 *New Order Placed!*
-
-👤 *User ID:* ${userId}
+    return encodeURIComponent(`🛒 *New Order Placed!*
 
 📦 *Items:*
-${itemDetails}
+${items}
 
-💰 *Order total:* ₹${total}
-📊 *Total cartons:* ${cartons}
+💰 *Order total:* ${formatINR(order?.totalPrice ?? cart.totalPrice)}
+📊 *Total:* ${formatSets(totalSets)}
 
 🆔 *Order ID:* \`${orderId}\`
 
 🔗 *Admin order:* ${adminUrl}
 
-Please proceed to process the order. ✅`;
-
-    return encodeURIComponent(message);
+Please proceed to process the order. ✅`);
   };
 
-
-
-
-
   const confirmOrder = async () => {
-    onClose(); // Close the modal after confirmation
-
+    onClose();
+    setPlacing(true);
     try {
-      if (cart.length > 0) {
-        const headers = {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        };
-
-        const orderData = {
-          userId: userId,
-          items: cart.map((item) => ({
-            productId: item.productId._id,
-            quantity: item.itemSet.reduce(
-              (sum, setItem) => sum + setItem.lengths,
-              0
-            ),
-            price: item.productId.price,
-            itemSet: item.itemSet,
-            color: item.color,
-          })),
-          totalPrice: totalPrice,
-          totalItems: totalItems,
-        };
-
-        const response = await axios.post(`${URL}/order`, orderData, {
-          headers,
-        });
-
-        // Show success toast
-        toast({
-          title: "Order placed.",
-          description: `Your order of ₹${totalPrice} has been placed successfully!`,
-          status: "success",
-          duration: 5000,
-          isClosable: true,
-        });
-
-        const order = response.data.data;
-        const whatsappDigits = "917024191093";
-        const messageURL = `https://wa.me/${whatsappDigits}?text=${generateWhatsAppMessage(order)}`;
-
-        window.open(messageURL, "_blank");
-
-        // Clear cart after successful order
-        setCart([]);
-        navigate("/order-summary", { state: { order } });
-      } else {
-        toast({
-          title: "Cart is empty.",
-          description: "Please add items to your cart before placing an order.",
-          status: "error",
-          duration: 5000,
-          isClosable: true,
-        });
-      }
-    } catch (error) {
-      console.error("Error placing order:", error);
-
-      // Show error toast
+      const { data } = await axios.post(`${URL}/order`, {}, { headers: authHeaders() });
+      const order = data.data;
       toast({
-        title: "Order failed.",
-        description: "Failed to place the order. Please try again.",
-        status: "error",
+        title: "Order placed",
+        description: `Your order of ${formatINR(order?.totalPrice)} has been placed.`,
+        status: "success",
         duration: 5000,
         isClosable: true,
       });
+      window.open(`https://wa.me/917024191093?text=${whatsappMessage(order)}`, "_blank");
+      applyCart({ items: [], totalPrice: 0, totalItems: 0 });
+      navigate("/order-summary", { state: { order } });
+    } catch {
+      toast({ title: "Order failed", description: "Please try again.", status: "error", duration: 5000, isClosable: true });
+    } finally {
+      setPlacing(false);
     }
   };
 
-  const quantity = (item, fullQuantity) => {
-    return item.quantity === 1 ? fullQuantity : item.quantity - 1;
-  };
+  if (!cart) {
+    return (
+      <Flex justify="center" align="center" minH="50vh">
+        <Spinner color="red.500" />
+      </Flex>
+    );
+  }
+
+  const items = cart.items || [];
 
   return (
-    <Box className="cart" p={4}>
-      <Text fontSize="2xl" fontWeight="bold" color="red.500">
-        Cart
-      </Text>
-      <Text fontSize="xl" color="black">
-        Total Cost: ₹{totalPrice}
-      </Text>
+    <Box bg="gray.50" minH="calc(100vh - 70px)">
+      <Container maxW="5xl" py={{ base: 6, md: 10 }}>
+        <Heading size="lg" color="gray.800" mb={1}>Your cart</Heading>
+        <Text color="gray.500" fontSize="sm" mb={6}>
+          You order in sets — 1 set = {SET_LABEL} (6 pairs). Prices are per pair.
+        </Text>
 
-      <HStack spacing={4} mt={4}>
-        <Button colorScheme="red" width="100%" onClick={handleOrderNow}>
-          Order Now
-        </Button>
-      </HStack>
+        {items.length === 0 ? (
+          <Flex direction="column" align="center" bg="white" borderRadius="16px" py={16} gap={3} border="1px solid" borderColor="gray.100">
+            <Text color="gray.500">Your cart is empty.</Text>
+            <Button as={Link} to="/products" colorScheme="red" borderRadius="full">Browse products</Button>
+          </Flex>
+        ) : (
+          <Flex gap={6} direction={{ base: "column", lg: "row" }} align="flex-start">
+            <VStack flex="1" spacing={4} align="stretch" w="100%">
+              {items.map((item) => {
+                const p = item.productId || {};
+                const busy = busyId === item._id;
+                return (
+                  <Flex key={item._id} bg="white" p={4} borderRadius="16px" border="1px solid" borderColor="gray.100" gap={4} align="center" opacity={busy ? 0.6 : 1}>
+                    <Image src={p.images?.[0]} alt={`${p.brand ?? ""} ${p.article ?? ""}`} boxSize={{ base: "72px", md: "96px" }} objectFit="contain" bg="gray.50" borderRadius="12px" />
+                    <Box flex="1" minW={0}>
+                      <Text fontSize="xs" color="gray.500" textTransform="uppercase">{p.brand}</Text>
+                      <Text fontWeight="700" color="gray.800" noOfLines={1}>{p.article}</Text>
+                      <HStack spacing={2} mt={1} flexWrap="wrap">
+                        <Badge borderRadius="full" colorScheme="gray">{item.color}</Badge>
+                        {item.itemSet?.[0]?.size && <Badge borderRadius="full" colorScheme="purple">Size {item.itemSet[0].size}</Badge>}
+                      </HStack>
+                      <Text fontSize="sm" color="gray.500" mt={1}>
+                        {formatINR(p.price)} / pair · {formatINR(setPrice(p.price))} / set
+                      </Text>
+                    </Box>
+                    <VStack spacing={2} align="flex-end">
+                      <Text fontWeight="800" color="gray.900">{formatINR(item.price)}</Text>
+                      <HStack spacing={1}>
+                        <IconButton size="xs" icon={<MinusIcon />} aria-label="One set less" onClick={() => setQuantity(item._id, item.quantity - 1)} isDisabled={busy || item.quantity <= 1} />
+                        <Text minW="28px" textAlign="center" fontWeight="700">{item.quantity}</Text>
+                        <IconButton size="xs" icon={<AddIcon />} aria-label="One set more" onClick={() => setQuantity(item._id, item.quantity + 1)} isDisabled={busy} />
+                      </HStack>
+                      <Text fontSize="xs" color="gray.500">{item.quantity} × {SET_LABEL} = {pairsForSets(item.quantity)} pairs</Text>
+                      <Button size="xs" variant="ghost" colorScheme="red" leftIcon={<DeleteIcon />} onClick={() => removeItem(item._id)} isDisabled={busy}>
+                        Remove
+                      </Button>
+                    </VStack>
+                  </Flex>
+                );
+              })}
+            </VStack>
 
-      {cart.length === 0 ? (
-        <Text>Your cart is empty</Text>
-      ) : (
-        <Box mt={4}>
-          {cart.map((item, index) => {
-            const fullQuantity = item.itemSet.reduce(
-              (sum, setItem) => sum + setItem.lengths,
-              0
-            );
-            const itemTotalPrice = fullQuantity * item.productId.price;
+            <Box w={{ base: "100%", lg: "320px" }} bg="white" p={5} borderRadius="16px" border="1px solid" borderColor="gray.100" position={{ lg: "sticky" }} top={{ lg: "90px" }}>
+              <Text fontWeight="700" mb={3}>Order summary</Text>
+              <Flex justify="space-between" fontSize="sm" color="gray.600" mb={1}>
+                <Text>Sets</Text>
+                <Text>{cart.totalItems} × {SET_LABEL}</Text>
+              </Flex>
+              <Flex justify="space-between" fontSize="sm" color="gray.600" mb={3}>
+                <Text>Total pairs</Text>
+                <Text>{pairsForSets(cart.totalItems)}</Text>
+              </Flex>
+              <Flex justify="space-between" fontWeight="800" fontSize="lg" borderTop="1px solid" borderColor="gray.100" pt={3}>
+                <Text>Total</Text>
+                <Text>{formatINR(cart.totalPrice)}</Text>
+              </Flex>
+              <Button mt={5} w="100%" colorScheme="red" borderRadius="full" onClick={onOpen} isLoading={placing}>
+                Place order
+              </Button>
+            </Box>
+          </Flex>
+        )}
 
-            return (
-              <Box key={index} p={4} borderWidth={1} borderRadius="md" mb={4}>
-                <HStack spacing={4}>
-                  <Image
-                    src={item.productId.images[0]}
-                    alt={item.productId.name}
-                    boxSize="100px"
-                  />
-                  <VStack align="start" spacing={1}>
-                    <Text fontWeight="bold" fontSize="lg">
-                      {item.productId.name}
-                    </Text>
-                    <Text>Brand: {item.productId.brand}</Text>
-                    <Text>Price: ₹{itemTotalPrice}</Text>
-                  </VStack>
-                </HStack>
-                <HStack spacing={4} mt={2}>
-                  <Button
-                    size="sm"
-                    onClick={() => handleQuantityChange(item._id, -1)}
-                  >
-                    -
-                  </Button>
-                  <Text>{quantityChanges[item._id] ?? fullQuantity}</Text>
-                  <Button
-                    size="sm"
-                    onClick={() => handleQuantityChange(item._id, 1)}
-                  >
-                    +
-                  </Button>
-                  <Button
-                    size="sm"
-                    colorScheme="green"
-                    onClick={() => updateQuantity(item._id)}
-                  >
-                    Confirm
-                  </Button>
-                  <Button
-                    size="sm"
-                    colorScheme="red"
-                    onClick={() => removeItem(item._id)}
-                  >
-                    Remove
-                  </Button>
-                </HStack>
-              </Box>
-            );
-          })}
-        </Box>
-      )}
-
-      {/* Confirmation Modal */}
-      <Modal isOpen={isOpen} onClose={onClose}>
-        <ModalOverlay />
-        <ModalContent>
-          <ModalHeader>Confirm Order</ModalHeader>
-          <ModalBody>
-            <Text>
-              Are you sure you want to place the order worth ₹{totalPrice}?
-            </Text>
-          </ModalBody>
-          <ModalFooter>
-            <Button colorScheme="red" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button colorScheme="green" onClick={confirmOrder} ml={3}>
-              Confirm
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+        <Modal isOpen={isOpen} onClose={onClose} isCentered>
+          <ModalOverlay />
+          <ModalContent mx={4} borderRadius="16px">
+            <ModalHeader>Confirm order</ModalHeader>
+            <ModalBody>
+              <Text>
+                Place an order for {formatSets(cart.totalItems)} worth <b>{formatINR(cart.totalPrice)}</b>?
+              </Text>
+            </ModalBody>
+            <ModalFooter gap={2}>
+              <Button variant="ghost" onClick={onClose}>Cancel</Button>
+              <Button colorScheme="red" onClick={confirmOrder}>Confirm</Button>
+            </ModalFooter>
+          </ModalContent>
+        </Modal>
+      </Container>
     </Box>
   );
 };

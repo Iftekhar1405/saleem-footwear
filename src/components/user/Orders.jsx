@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import axios from "axios";
 import "../../styles/components/cart.css"; // Reuse Cart CSS for consistent styling
 import { URL } from "../../context/url";
+import { formatINR, formatSets } from "../../constants/pricing";
 
 const Orders = () => {
   const [orders, setOrders] = useState([]);
@@ -92,8 +93,8 @@ const Orders = () => {
                         <p>Product: {item.productId.name}</p>
                         <p>Brand: {item.productId.brand}</p>
                         <p>Color: {item.color}</p>
-                        <p>Price: ₹{item.productId.price}</p>
-                        <p>Quantity: {item.quantity}</p>
+                        <p>Price: {formatINR(item.productId.price)} / pair · Line: {formatINR(item.price)}</p>
+                        <p>Quantity: {formatSets(item.quantity)}</p>
                       </div>
                     </div>
                   ))}

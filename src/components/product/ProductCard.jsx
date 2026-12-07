@@ -36,6 +36,7 @@ import { ChevronDownIcon } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { URL } from "../../context/url";
+import { SET_LABEL, formatINR, pairsForSets, setPrice } from "../../constants/pricing";
 
 // Enhanced animations
 const addToCartAnimation = keyframes`
@@ -167,7 +168,7 @@ const ProductCard = () => {
       await addToCart(product, selectedColor, selectedSize, quantity);
       toast({
         title: "Added to Cart!",
-        description: `${quantity} ${product.article} added successfully`,
+        description: `${quantity} × ${SET_LABEL} of ${product.article} added (${pairsForSets(quantity)} pairs)`,
         status: "success",
         duration: 2000,
         isClosable: true,
@@ -422,7 +423,11 @@ const ProductCard = () => {
             color="red.600"
             boxShadow="sm"
           >
-            MRP: ₹{product.price}
+            {formatINR(product.price)}
+            <Text as="span" fontSize="md" fontWeight="500" color="gray.500"> / pair</Text>
+          </Text>
+          <Text fontSize="sm" color="gray.600" mt={-2}>
+            Sold in sets of 6 ({SET_LABEL}) · {formatINR(setPrice(product.price))} per set
           </Text>
 
           {/* Size Selection Dropdown with Inline Header */}
@@ -441,7 +446,7 @@ const ProductCard = () => {
                   boxShadow="sm"
                 >
                   {selectedSize.size
-                    ? `${selectedSize.size} (${selectedSize.lengths} pieces)`
+                    ? `Size ${selectedSize.size} · ${SET_LABEL}`
                     : "Select Size"}
                 </MenuButton>
                 <MenuList>
@@ -455,7 +460,7 @@ const ProductCard = () => {
                         })
                       }
                     >
-                      Size {item.size} ({item.lengths} pieces)
+                      Size {item.size} · {SET_LABEL}
                     </MenuItem>
                   ))}
                 </MenuList>
@@ -465,7 +470,7 @@ const ProductCard = () => {
 
           {/* Quantity Selector */}
           <Flex align="center" gap={4} boxShadow="sm">
-            <Text fontWeight="semibold">Quantity:</Text>
+            <Text fontWeight="semibold">Sets:</Text>
             <Flex align="center" gap={2}>
               <IconButton
                 icon={<MinusIcon />}
@@ -497,6 +502,10 @@ const ProductCard = () => {
               />
             </Flex>
           </Flex>
+          <Text fontSize="sm" color="gray.600">
+            {quantity} × {SET_LABEL} = <b>{pairsForSets(quantity)} pairs</b> · Total{" "}
+            <b>{formatINR(setPrice(product.price) * quantity)}</b>
+          </Text>
 
           {/* Add to Cart Button */}
           <Button

@@ -12,6 +12,7 @@ import axios from "axios";
 import React from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { URL } from "../../context/url";
+import { formatINR, formatSets } from "../../constants/pricing";
 
 const OrderSummary = () => {
   const location = useLocation();
@@ -102,7 +103,7 @@ const OrderSummary = () => {
                 </Text>
                 <Text>Brand: {item.productId.brand}</Text>
                 <Text color="red.500">
-                  Price per Unit: ₹{item.productId.price}
+                  Price: {formatINR(item.productId.price)} / pair
                 </Text>
                 <Text>
                   Item Set:{" "}
@@ -110,15 +111,15 @@ const OrderSummary = () => {
                     item.itemSet.length > 0 &&
                     item.itemSet
                       .map(
-                        (setItem) => `${setItem.size} (Pcs: ${setItem.lengths})`
+                        (setItem) => `${setItem.size}`
                       )
                       .join(", ")}
                 </Text>
                 <Text>
-                  Quantity: <strong>{item.quantity}</strong>
+                  Quantity: <strong>{formatSets(item.quantity)}</strong>
                 </Text>
                 <Text color="red.500" fontWeight="bold">
-                  Total Price: ₹{item.price * item.quantity}
+                  Total Price: {formatINR(item.price)}
                 </Text>
               </VStack>
             </HStack>

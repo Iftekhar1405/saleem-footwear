@@ -38,7 +38,7 @@ const formatDateTime = (d) =>
 
 const formatItemSet = (itemSet) =>
   itemSet && itemSet.length > 0
-    ? itemSet.map((i) => `${i.size} (${i.lengths})`).join(", ")
+    ? itemSet.map((i) => i.size).join(", ")
     : "N/A";
 
 /**
@@ -141,10 +141,10 @@ const OrderCard = ({ order, statusColorScheme = "gray", actions }) => {
               <Tr>
                 <Th>Article</Th>
                 <Th>Brand</Th>
-                <Th>Price</Th>
+                <Th>Line total</Th>
                 <Th>Color</Th>
                 <Th>Item Set</Th>
-                <Th>Qty</Th>
+                <Th>Qty (sets of 6)</Th>
               </Tr>
             </Thead>
             <Tbody>
@@ -155,7 +155,7 @@ const OrderCard = ({ order, statusColorScheme = "gray", actions }) => {
                   <Td>{formatMoney(item.price)}</Td>
                   <Td>{item.color}</Td>
                   <Td fontSize="xs">{formatItemSet(item.itemSet)}</Td>
-                  <Td>{item.quantity}</Td>
+                  <Td>{item.quantity} × 6 = {item.quantity * 6} pairs</Td>
                 </Tr>
               ))}
             </Tbody>
@@ -222,7 +222,7 @@ const OrderCard = ({ order, statusColorScheme = "gray", actions }) => {
                     <td style={{ padding: "4px 6px" }}>{item.productId?.brand || "N/A"}</td>
                     <td style={{ padding: "4px 6px" }}>{item.color}</td>
                     <td style={{ padding: "4px 6px" }}>{formatItemSet(item.itemSet)}</td>
-                    <td style={{ padding: "4px 6px" }}>{item.quantity}</td>
+                    <td style={{ padding: "4px 6px" }}>{item.quantity} × 6 ({item.quantity * 6} pairs)</td>
                     <td style={{ padding: "4px 6px" }}>{formatMoney(item.price)}</td>
                   </tr>
                 ))}
