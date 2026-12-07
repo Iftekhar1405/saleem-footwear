@@ -24,7 +24,6 @@ import './authority/productCardAuth.css';
 import './authority/productGridAuth.css';
 
 // Component Styles
-import './components/brandScroller.css';
 import './components/cart.css';
 import './components/category.css';
 import './components/layout.css';

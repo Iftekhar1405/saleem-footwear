@@ -5,7 +5,7 @@
  */
 
 export { default as Borders } from './Borders';
-export { default as BrandScroller } from './BrandScroller';
+export { default as ShopByBrand } from './ShopByBrand';
 export { default as SearchBar } from './SearchBar';
 export { default as Scroll } from './Scroll';
 export { default as PinField } from './PinField';

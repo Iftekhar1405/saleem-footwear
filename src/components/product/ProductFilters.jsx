@@ -51,6 +51,12 @@ const QTY_PRESETS = [
   { label: "Healthy (>10)", minQty: "11", maxQty: "" },
 ];
 
+/** Case-insensitive match so ?brand=paragon still selects "PARAGON". */
+function matchOption(list, value) {
+  if (!value) return "";
+  return list.find((o) => o.toLowerCase() === value.toLowerCase()) || value;
+}
+
 function chipValue(key, value, options) {
   if (key === "stock") return STOCK_OPTIONS.find((o) => o.value === value)?.label || value;
   if (key === "gender") return options.genders.find((g) => g.id === value)?.label || value;
@@ -91,7 +97,6 @@ export default function ProductFilters({
   const toast = useToast();
   const hasAdvanced = Boolean(
     filters.gender ||
-      filters.brand ||
       filters.material ||
       filters.minPrice ||
       filters.maxPrice ||
@@ -165,6 +170,23 @@ export default function ProductFilters({
           ))}
         </Select>
 
+        <Select
+          size="sm"
+          flex="1 1 150px"
+          maxW={{ md: "180px" }}
+          borderRadius="8px"
+          placeholder="All brands"
+          value={matchOption(options.brands, filters.brand)}
+          onChange={(e) => setFilters({ brand: e.target.value })}
+          aria-label="Brand"
+        >
+          {options.brands.map((b) => (
+            <option key={b} value={b}>
+              {b}
+            </option>
+          ))}
+        </Select>
+
         <ButtonGroup size="sm" isAttached variant="outline" role="radiogroup" aria-label="Stock status">
           {STOCK_OPTIONS.map((o) => {
             const active = filters.stock === o.value;
@@ -226,14 +248,6 @@ export default function ProductFilters({
             <Select size="sm" borderRadius="8px" placeholder="Any" value={filters.gender} onChange={(e) => setFilters({ gender: e.target.value })}>
               {options.genders.map((g) => (
                 <option key={g.id} value={g.id}>{g.label}</option>
-              ))}
-            </Select>
-          </Box>
-          <Box>
-            <Text fontSize="xs" color="gray.500" mb={1}>Brand</Text>
-            <Select size="sm" borderRadius="8px" placeholder="Any" value={filters.brand} onChange={(e) => setFilters({ brand: e.target.value })}>
-              {options.brands.map((b) => (
-                <option key={b} value={b}>{b}</option>
               ))}
             </Select>
           </Box>

@@ -17,7 +17,7 @@ import { Link } from "react-router-dom";
 import { Nav } from "./components/layout";
 
 // Common Components
-import { BrandScroller, Scroll } from "./components/common";
+import { ShopByBrand, Scroll } from "./components/common";
 
 // Product Components
 import { Category, ProductGrid } from "./components/product";
@@ -55,7 +55,7 @@ function App() {
           </Link>
         </RoleBasedComponent>
       </div>
-      <BrandScroller />
+      <ShopByBrand />
       <Category />
       <ProductGrid />
     </ChakraProvider>
