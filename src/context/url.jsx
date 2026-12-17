@@ -7,10 +7,10 @@
  */
 
 // Production API URL
-// export const URL = "https://saleem-footwear-api.vercel.app/api/v1";
+export const URL = "https://saleem-footwear-api.vercel.app/api/v1";
 
 // Development API URL (uncomment for local development)
-export const URL = "http://localhost:8000/api/v1";
+// export const URL = "http://localhost:8000/api/v1";
 
 // Derive BOT_URL from the context URL (stripping /api/v1)
 const BASE_URL = URL.replace("/api/v1", "");
