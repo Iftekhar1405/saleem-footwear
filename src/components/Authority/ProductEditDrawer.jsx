@@ -105,7 +105,11 @@ const ProductEditDrawer = ({ product, isOpen, onClose, onSave }) => {
 
   useEffect(() => {
     if (product) {
-      setEdited({ ...product, colorsStock: product.colorsStock || [] });
+      setEdited({
+        ...product,
+        colorsStock: product.colorsStock || [],
+        itemSet: (product.itemSet || []).map((set) => ({ ...set })),
+      });
     }
   }, [product]);
 
@@ -239,9 +243,52 @@ const ProductEditDrawer = ({ product, isOpen, onClose, onSave }) => {
   const colorInStock = (name) =>
     (edited.colorsStock || []).find((s) => s.color === name)?.inStock ?? true;
 
+  // ── Size sets (itemSet) ──
+  const updateSet = (index, field, value) =>
+    setEdited((prev) => ({
+      ...prev,
+      itemSet: (prev.itemSet || []).map((set, i) =>
+        i === index ? { ...set, [field]: value } : set
+      ),
+    }));
+
+  const addSet = () =>
+    setEdited((prev) => ({
+      ...prev,
+      itemSet: [...(prev.itemSet || []), { size: "", lengths: "" }],
+    }));
+
+  const removeSet = (index) =>
+    setEdited((prev) => ({
+      ...prev,
+      itemSet: (prev.itemSet || []).filter((_, i) => i !== index),
+    }));
+
   const handleSave = async () => {
+    // Drop untouched blank rows, then require every remaining row to be complete.
+    const itemSet = (edited.itemSet || [])
+      .map((set) => ({
+        size: String(set.size ?? "").trim(),
+        lengths: set.lengths === "" || set.lengths == null ? NaN : Number(set.lengths),
+      }))
+      .filter((set) => set.size || !Number.isNaN(set.lengths));
+
+    const invalid = itemSet.some(
+      (set) => !set.size || !Number.isFinite(set.lengths) || set.lengths <= 0
+    );
+    if (itemSet.length === 0 || invalid) {
+      toast({
+        title: itemSet.length === 0 ? "Add at least one size set" : "Check the size sets",
+        description: "Every size set needs a size (e.g. 6X10) and a length greater than 0.",
+        status: "warning",
+        duration: 3500,
+        isClosable: true,
+      });
+      return;
+    }
+
     setIsSaving(true);
-    await onSave(edited);
+    await onSave({ ...edited, itemSet });
     setIsSaving(false);
   };
 
@@ -429,6 +476,75 @@ const ProductEditDrawer = ({ product, isOpen, onClose, onSave }) => {
                       resize="vertical"
                     />
                   </FormControl>
+
+                  {/* Size sets */}
+                  <Box>
+                    <HStack justify="space-between" mb={2}>
+                      <Box>
+                        <Text fontSize="xs" color="gray.500" fontWeight="600" textTransform="uppercase" letterSpacing="0.5px">
+                          Size Sets
+                        </Text>
+                        <Text fontSize="xs" color="gray.400" mt={0.5}>
+                          Size range (e.g. 6X10) and pairs per set
+                        </Text>
+                      </Box>
+                      <Button
+                        leftIcon={<AddIcon boxSize="9px" />}
+                        size="xs"
+                        variant="outline"
+                        colorScheme="blue"
+                        borderRadius="8px"
+                        onClick={addSet}
+                      >
+                        Add Size
+                      </Button>
+                    </HStack>
+                    <VStack spacing={2} align="stretch">
+                      {(edited.itemSet || []).length === 0 && (
+                        <Text fontSize="xs" color="red.400">
+                          No size sets — add at least one before saving.
+                        </Text>
+                      )}
+                      {(edited.itemSet || []).map((set, index) => (
+                        <HStack key={index} spacing={2}>
+                          <Input
+                            placeholder="Size (e.g. 6X10)"
+                            value={set.size ?? ""}
+                            onChange={(e) => updateSet(index, "size", e.target.value.toUpperCase())}
+                            size="sm"
+                            borderRadius="10px"
+                            bg="gray.50"
+                            border="1px solid"
+                            borderColor="gray.200"
+                            _focus={{ bg: "white", borderColor: "blue.400" }}
+                          />
+                          <Input
+                            type="number"
+                            min={1}
+                            placeholder="Length"
+                            value={set.lengths ?? ""}
+                            onChange={(e) => updateSet(index, "lengths", e.target.value)}
+                            size="sm"
+                            maxW="110px"
+                            borderRadius="10px"
+                            bg="gray.50"
+                            border="1px solid"
+                            borderColor="gray.200"
+                            _focus={{ bg: "white", borderColor: "blue.400" }}
+                          />
+                          <IconButton
+                            icon={<DeleteIcon />}
+                            size="sm"
+                            colorScheme="red"
+                            variant="ghost"
+                            borderRadius="8px"
+                            aria-label={`Remove size ${set.size || index + 1}`}
+                            onClick={() => removeSet(index)}
+                          />
+                        </HStack>
+                      ))}
+                    </VStack>
+                  </Box>
 
                   {/* Stock toggle */}
                   <Box

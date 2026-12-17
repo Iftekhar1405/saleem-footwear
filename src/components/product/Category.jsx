@@ -30,30 +30,12 @@ const CategoryImage = ({ src, name, index }) => {
 const CategoryGrid = () => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showAll, setShowAll] = useState(false);
   const [hoveredCategory, setHoveredCategory] = useState(null);
   const [hoverPosition, setHoverPosition] = useState({ x: 0, y: 0 });
   const containerRef = useRef(null);
   const navigate = useNavigate();
-  const [visibleCategories, setVisibleCategories] = useState(10);
-
   useEffect(() => {
     fetchCategories();
-    
-    // Responsive grid handling
-    const handleResize = () => {
-      if (window.innerWidth < 640) {
-        setVisibleCategories(6); // 2 rows of 3 on mobile
-      } else if (window.innerWidth < 1024) {
-        setVisibleCategories(8); // 2 rows of 4 on tablet
-      } else {
-        setVisibleCategories(10); // 2 rows of 5 on desktop
-      }
-    };
-    
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
   const fetchCategories = async () => {
@@ -75,10 +57,6 @@ const CategoryGrid = () => {
 
   const handleCategoryClick = (category) => {
     navigate(`/products?category=${encodeURIComponent(category)}`);
-  };
-
-  const handleSeeMore = () => {
-    setShowAll(true);
   };
 
   const handleMouseEnter = (category, event) => {
@@ -136,7 +114,8 @@ const CategoryGrid = () => {
     }
   };
 
-  const displayCategories = showAll ? categories : categories.slice(0, visibleCategories);
+  // Every category is shown up front - no "show all" step.
+  const displayCategories = categories;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -169,7 +148,7 @@ const CategoryGrid = () => {
             animate="visible"
           >
             {loading
-              ? [...Array(visibleCategories)].map((_, index) => (
+              ? [...Array(10)].map((_, index) => (
                   <motion.div key={`skeleton-${index}`} variants={itemVariants}>
                     <div className="w-full aspect-square rounded-xl bg-white shadow-sm border border-slate-200 p-3 flex flex-col items-center justify-center">
                       <div className="h-3/5 w-full bg-slate-100 rounded-lg mb-3 animate-pulse"></div>
@@ -250,31 +229,6 @@ const CategoryGrid = () => {
           </AnimatePresence>
         </div>
         
-      {/* See more button */}
-      {!showAll && !loading && categories.length > visibleCategories && (
-        <div className="mt-6 py-2 px-7 text-center">
-          <motion.button 
-            onClick={handleSeeMore}
-            className="inline-flex items-center px-7 py-3 rounded-full border border-slate-300 bg-white text-slate-700 text-sm font-semibold shadow-sm hover:border-red-400 hover:text-red-500 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0, transition: { delay: 0.4 } }}
-          >
-            <span className="flex items-center">
-  Show all categories
-  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 ml-2" viewBox="0 0 20 20" fill="currentColor">
-    <path
-      fillRule="evenodd"
-      d="M12.293 5.293a1 1 0 011.414 0l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-2.293-2.293a1 1 0 010-1.414z"
-      clipRule="evenodd"
-    />
-  </svg>
-</span>
-
-          </motion.button>
-        </div>
-      )}
       </div>
     </div>
   );

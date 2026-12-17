@@ -13,6 +13,7 @@ import {
   IndianRupee,
   CalendarClock,
   UploadCloud,
+  Tags,
 } from "lucide-react";
 import { URL } from "../../context/url";
 
@@ -24,6 +25,7 @@ const CARDS = [
   { to: "/edit-products",   Icon: ShoppingBag, label: "Edit Products",   iconColor: "blue.500",   iconBg: "blue.50"    },
   { to: "/promotions",      Icon: Megaphone,   label: "Promotions",      iconColor: "pink.500",   iconBg: "pink.50"    },
   { to: "/stock-import",    Icon: UploadCloud, label: "Stock Import",    iconColor: "teal.500",   iconBg: "teal.50"    },
+  { to: "/brand-images",    Icon: Tags,        label: "Brand Images",    iconColor: "cyan.600",   iconBg: "cyan.50"    },
 ];
 
 const formatMoney = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;

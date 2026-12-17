@@ -28,6 +28,8 @@ import {
 import axios from "axios";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { URL } from "../../context/url";
+import { CUSTOMER_MIN_STOCK } from "../../constants/stock";
+import { downloadProductPhotos } from "../../utils/downloadProductPhotos";
 import ProductEditDrawer, { swatchColor } from "./ProductEditDrawer";
 import ProductFilters from "../product/ProductFilters";
 import useProductFilters, { toApiParams } from "../../hooks/useProductFilters";
@@ -156,20 +158,29 @@ const ProductCard = ({ product, onEdit, onDelete }) => {
         {/* Color swatches */}
         {colors.length > 0 && (
           <HStack spacing={1} mb={3} flexWrap="wrap">
-            {colors.slice(0, 9).map((c) => (
-              <Tooltip key={c} label={c} placement="top" hasArrow>
+            {colors.slice(0, 9).map((c) => {
+              const stock = product.colorsStock?.find((cs) => cs.color === c);
+              const qty = typeof stock?.qty === "number" ? stock.qty : null;
+              const hidden = stock?.inStock === false;
+              const label = qty === null
+                ? c
+                : `${c} · ${qty} pcs${hidden ? " · out of stock for customers" : ""}`;
+              return (
+              <Tooltip key={c} label={label} placement="top" hasArrow>
                 <Box
                   w="14px"
                   h="14px"
                   borderRadius="full"
                   backgroundColor={swatchColor(c)}
                   border="2px solid white"
-                  boxShadow="0 0 0 1px rgba(0,0,0,0.12)"
+                  boxShadow={hidden ? "0 0 0 2px #E53E3E" : "0 0 0 1px rgba(0,0,0,0.12)"}
+                  opacity={hidden ? 0.55 : 1}
                   cursor="default"
                   flexShrink={0}
                 />
               </Tooltip>
-            ))}
+              );
+            })}
             {colors.length > 9 && (
               <Text fontSize="10px" color="gray.400" fontWeight="600">
                 +{colors.length - 9}
@@ -183,9 +194,13 @@ const ProductCard = ({ product, onEdit, onDelete }) => {
             ₹{product.price?.toLocaleString("en-IN")}
           </Text>
           {typeof product.totalQty === "number" && (
-            <Tooltip label="Total pairs across all colours" placement="top" hasArrow>
+            <Tooltip
+              label={`Total pairs across all colours. Colours with ${CUSTOMER_MIN_STOCK} or fewer pairs show as out of stock to customers.`}
+              placement="top"
+              hasArrow
+            >
               <Badge
-                colorScheme={product.totalQty === 0 ? "red" : product.totalQty <= 10 ? "orange" : "green"}
+                colorScheme={product.totalQty <= CUSTOMER_MIN_STOCK ? "red" : product.totalQty <= 10 ? "orange" : "green"}
                 borderRadius="full"
                 px={2}
                 fontSize="11px"
@@ -219,6 +234,7 @@ const ProductGridAuth = () => {
   }, [loading, page, totalPages, setPage]);
   const [editingProduct, setEditingProduct] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [photoProgress, setPhotoProgress] = useState(null);
 
   const {
     isOpen: isDrawerOpen,
@@ -260,6 +276,32 @@ const ProductGridAuth = () => {
       });
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleDownloadPhotos = async () => {
+    setPhotoProgress({ done: 0, total: 0, stage: "Finding products" });
+    try {
+      const result = await downloadProductPhotos(params, { onProgress: setPhotoProgress });
+      toast({
+        title: result.images
+          ? `Downloaded ${result.images} photo${result.images === 1 ? "" : "s"} from ${result.products} product${result.products === 1 ? "" : "s"}`
+          : "No photos to download",
+        description: result.failed ? `${result.failed} photo(s) could not be fetched and were skipped.` : undefined,
+        status: result.failed ? "warning" : result.images ? "success" : "info",
+        duration: 4000,
+        isClosable: true,
+      });
+    } catch (err) {
+      toast({
+        title: "Photo download failed",
+        description: err.response?.status === 401 ? "Please sign in again." : err.message,
+        status: "error",
+        duration: 3000,
+        isClosable: true,
+      });
+    } finally {
+      setPhotoProgress(null);
     }
   };
 
@@ -356,7 +398,7 @@ const ProductGridAuth = () => {
           Product Catalog
         </Text>
         <Text color="gray.400" fontSize="sm" mt={0.5}>
-          Filter by category, stock status and quantity. Export downloads every matching product.
+          Filter by category, stock status and quantity. Export sheet and Photos (ZIP) cover every matching product.
         </Text>
       </Box>
 
@@ -368,17 +410,37 @@ const ProductGridAuth = () => {
         total={loading ? undefined : total}
         isAdmin
         actions={
-          <Button
-            size="sm"
-            colorScheme="green"
-            leftIcon={<DownloadIcon />}
-            onClick={handleExport}
-            isLoading={exporting}
-            loadingText="Exporting"
-            isDisabled={!loading && total === 0}
-          >
-            Export sheet
-          </Button>
+          <HStack spacing={2}>
+            <Button
+              size="sm"
+              colorScheme="green"
+              leftIcon={<DownloadIcon />}
+              onClick={handleExport}
+              isLoading={exporting}
+              loadingText="Exporting"
+              isDisabled={!loading && total === 0}
+            >
+              Export sheet
+            </Button>
+            <Tooltip label="Download the photos of every product matching these filters as a ZIP" hasArrow>
+              <Button
+                size="sm"
+                colorScheme="blue"
+                variant="outline"
+                leftIcon={<DownloadIcon />}
+                onClick={handleDownloadPhotos}
+                isLoading={!!photoProgress}
+                loadingText={
+                  photoProgress?.total
+                    ? `${photoProgress.stage} ${photoProgress.done}/${photoProgress.total}`
+                    : photoProgress?.stage
+                }
+                isDisabled={!loading && total === 0}
+              >
+                Photos (ZIP)
+              </Button>
+            </Tooltip>
+          </HStack>
         }
       />
 
