@@ -519,7 +519,7 @@ const StockImport = () => {
                 <Input
                   ref={fileInputRef}
                   type="file"
-                  accept=".xls"
+                  accept=".xls, xlsx, application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   onChange={handleFileChange}
                   maxW="360px"
                   isDisabled={isPreviewing || isApplying}
