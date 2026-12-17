@@ -29,7 +29,7 @@ import axios from "axios";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { URL } from "../../context/url";
 import { CUSTOMER_MIN_STOCK } from "../../constants/stock";
-import { downloadProductPhotos } from "../../utils/downloadProductPhotos";
+import PhotoZipButton from "../common/PhotoZipButton";
 import ProductEditDrawer, { swatchColor } from "./ProductEditDrawer";
 import ProductFilters from "../product/ProductFilters";
 import useProductFilters, { toApiParams } from "../../hooks/useProductFilters";
@@ -234,7 +234,6 @@ const ProductGridAuth = () => {
   }, [loading, page, totalPages, setPage]);
   const [editingProduct, setEditingProduct] = useState(null);
   const [exporting, setExporting] = useState(false);
-  const [photoProgress, setPhotoProgress] = useState(null);
 
   const {
     isOpen: isDrawerOpen,
@@ -276,32 +275,6 @@ const ProductGridAuth = () => {
       });
     } finally {
       setExporting(false);
-    }
-  };
-
-  const handleDownloadPhotos = async () => {
-    setPhotoProgress({ done: 0, total: 0, stage: "Finding products" });
-    try {
-      const result = await downloadProductPhotos(params, { onProgress: setPhotoProgress });
-      toast({
-        title: result.images
-          ? `Downloaded ${result.images} photo${result.images === 1 ? "" : "s"} from ${result.products} product${result.products === 1 ? "" : "s"}`
-          : "No photos to download",
-        description: result.failed ? `${result.failed} photo(s) could not be fetched and were skipped.` : undefined,
-        status: result.failed ? "warning" : result.images ? "success" : "info",
-        duration: 4000,
-        isClosable: true,
-      });
-    } catch (err) {
-      toast({
-        title: "Photo download failed",
-        description: err.response?.status === 401 ? "Please sign in again." : err.message,
-        status: "error",
-        duration: 3000,
-        isClosable: true,
-      });
-    } finally {
-      setPhotoProgress(null);
     }
   };
 
@@ -422,24 +395,7 @@ const ProductGridAuth = () => {
             >
               Export sheet
             </Button>
-            <Tooltip label="Download the photos of every product matching these filters as a ZIP" hasArrow>
-              <Button
-                size="sm"
-                colorScheme="blue"
-                variant="outline"
-                leftIcon={<DownloadIcon />}
-                onClick={handleDownloadPhotos}
-                isLoading={!!photoProgress}
-                loadingText={
-                  photoProgress?.total
-                    ? `${photoProgress.stage} ${photoProgress.done}/${photoProgress.total}`
-                    : photoProgress?.stage
-                }
-                isDisabled={!loading && total === 0}
-              >
-                Photos (ZIP)
-              </Button>
-            </Tooltip>
+            <PhotoZipButton params={params} isDisabled={!loading && total === 0} />
           </HStack>
         }
       />

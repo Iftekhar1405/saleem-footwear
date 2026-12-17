@@ -10,6 +10,7 @@ import { Box, Button, Container, Flex, Heading, SimpleGrid, Text } from "@chakra
 import { ProductCard, ProductCardSkeleton } from "../components/product/ProductGrid";
 import ProductFilters from "../components/product/ProductFilters";
 import Pagination from "../components/common/Pagination";
+import PhotoZipButton from "../components/common/PhotoZipButton";
 import useProductFilters, { toApiParams } from "../hooks/useProductFilters";
 import usePaginatedProducts from "../hooks/usePaginatedProducts";
 
@@ -55,6 +56,7 @@ export default function Products() {
           activeCount={activeCount}
           total={loading ? undefined : total}
           isAdmin={isAdmin}
+          actions={<PhotoZipButton params={params} isDisabled={!loading && total === 0} />}
         />
 
         {error ? (
