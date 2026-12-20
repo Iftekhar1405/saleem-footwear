@@ -38,9 +38,9 @@ async function fetchAllProducts(params, token) {
 }
 
 /**
- * One entry per unique image URL, filed as Brand/Article/<colour or main>-n.
- * Colour images are listed first so a photo shared by both lists is named
- * after its colour.
+ * One entry per unique image URL, placed in a single flat folder as
+ * "<Brand> - <Article> - <colour or main>-n". Colour images are listed first
+ * so a photo shared by both lists is named after its colour.
  */
 function collectImages(products) {
   const seen = new Set();
@@ -48,7 +48,7 @@ function collectImages(products) {
   const usedPaths = new Set();
 
   for (const product of products) {
-    const dir = `${safe(product.brand, "No brand")}/${safe(product.article, String(product._id))}`;
+    const prefix = `${safe(product.brand, "No brand")} - ${safe(product.article, String(product._id))}`;
     const groups = [
       ...Object.entries(product.colors || {}).map(([color, urls]) => [safe(color, "color"), urls]),
       ["main", product.images || []],
@@ -57,7 +57,7 @@ function collectImages(products) {
       (urls || []).forEach((url, i) => {
         if (!url || seen.has(url)) return;
         seen.add(url);
-        let base = `${dir}/${label}-${i + 1}`;
+        let base = `${prefix} - ${label}-${i + 1}`;
         while (usedPaths.has(base)) base += "_";
         usedPaths.add(base);
         files.push({ url, base });
