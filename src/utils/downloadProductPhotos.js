@@ -37,10 +37,17 @@ async function fetchAllProducts(params, token) {
   return all;
 }
 
+const formatGender = (gender) => {
+  const cleaned = safe(gender, "");
+  if (!cleaned) return "";
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+};
+
 /**
- * One entry per unique image URL, placed in a single flat folder as
- * "<Brand> - <Article> - <colour or main>-n". Colour images are listed first
- * so a photo shared by both lists is named after its colour.
+ * One entry per unique image URL, grouped into category folders with the
+ * gender label in brackets: "<Category> (<Gender>)/<Brand> - <Article> - <colour or main>-n".
+ * Colour images are listed first so a photo shared by both lists is named
+ * after its colour.
  */
 function collectImages(products) {
   const seen = new Set();
@@ -48,6 +55,9 @@ function collectImages(products) {
   const usedPaths = new Set();
 
   for (const product of products) {
+    const category = safe(product.category, "Uncategorized");
+    const gender = formatGender(product.gender);
+    const folder = gender ? `${category} (${gender})` : category;
     const prefix = `${safe(product.brand, "No brand")} - ${safe(product.article, String(product._id))}`;
     const groups = [
       ...Object.entries(product.colors || {}).map(([color, urls]) => [safe(color, "color"), urls]),
@@ -57,7 +67,7 @@ function collectImages(products) {
       (urls || []).forEach((url, i) => {
         if (!url || seen.has(url)) return;
         seen.add(url);
-        let base = `${prefix} - ${label}-${i + 1}`;
+        let base = `${folder}/${prefix} - ${label}-${i + 1}`;
         while (usedPaths.has(base)) base += "_";
         usedPaths.add(base);
         files.push({ url, base });
