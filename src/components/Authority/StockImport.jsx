@@ -321,9 +321,10 @@ const StockImport = () => {
 
   // ─── Resolution-action helpers ────────────────────────────────────────────
   // Stable keys derived from identity the backend already de-duplicates by
-  // (article for unmatchedArticles, productId+colorCode for unresolvedColors)
+  // (heading+article+size for unmatchedArticles, productId+colorCode for unresolvedColors)
   // — never array index, so they don't shift if the list re-renders.
-  const unmatchedKey = (entry) => `unmatched:${entry.article}`;
+  const unmatchedKey = (entry) =>
+    ["unmatched", entry.brandGroup ?? "", entry.article, entry.size ?? ""].join(":");
   const colorRowKey = (entry) => `color:${entry.productId}:${entry.colorCode}`;
 
   // ─── Workbench grouping ────────────────────────────────────────────────────
@@ -370,11 +371,11 @@ const StockImport = () => {
     const colors = [
       ...new Set((entry.fileRows || []).map((r) => r.colorCode).filter(Boolean)),
     ];
-    const size = entry.fileRows?.[0]?.size || "";
+    const size = entry.size || entry.fileRows?.[0]?.size || "";
     const article = entry.shopArticle || entry.article;
     setCreateDrawer({
       key: unmatchedKey(entry),
-      article: entry.article,
+      article: [entry.article, size].filter(Boolean).join(" "),
       initialValues: { article, brand: brandFor(entry.brandGroup), colors, size },
     });
   };
@@ -710,6 +711,7 @@ const StockImport = () => {
                           <Thead position="sticky" top={0} bg="white">
                             <Tr>
                               <Th>Article</Th>
+                              <Th>Size</Th>
                               <Th>Rows</Th>
                               <Th>Suggestions</Th>
                               <Th>Action</Th>
@@ -720,9 +722,12 @@ const StockImport = () => {
                               const key = unmatchedKey(u);
                               const resolved = resolvedKeys.has(key);
                               return (
-                                <Tr key={u.article}>
+                                <Tr key={key}>
                                   <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
                                     {u.article}
+                                  </Td>
+                                  <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
+                                    {u.size}
                                   </Td>
                                   <Td fontSize="xs" color="gray.500">
                                     {u.rows?.join(", ")}
@@ -1062,7 +1067,8 @@ const StockImport = () => {
               <VStack align="stretch" spacing={1} mb={1}>
                 {(duplicateConfirm?.matches || []).slice(0, 5).map((p) => (
                   <Text key={p._id} fontSize="sm" color="gray.700">
-                    {p.article} — {p.brand || "no brand"} ({p._id})
+                    {p.article} — size {(p.itemSet || []).map((s) => s.size).join(", ") || "not set"} —{" "}
+                    {p.brand || "no brand"}
                   </Text>
                 ))}
               </VStack>
@@ -1072,9 +1078,9 @@ const StockImport = () => {
                 </Text>
               )}
               <Text fontSize="sm" color="gray.600">
-                Creating a new product anyway adds a second document for this article, which
-                feeds the exact duplicate-document problem that blocks rows from being resolved.
-                Only continue if this is genuinely a different product.
+                The same article in another size is a separate product, so it is fine to create.
+                Don&apos;t create it if one of these is already this article in size{" "}
+                {duplicateConfirm?.entry.size}: two products with the same size block the import.
               </Text>
             </AlertDialogBody>
             <AlertDialogFooter>
