@@ -148,6 +148,7 @@ const StockImport = () => {
   // undo what the admin has changed since.
   const inspectRun = useRef(0);
   const inspectTimer = useRef(null);
+  const checkedSettings = useRef(null);
   useEffect(() => () => clearTimeout(inspectTimer.current), []);
 
   const showError = (title, message) => {
@@ -167,6 +168,7 @@ const StockImport = () => {
     inspectRun.current += 1;
     setInspection(null);
     setSettings(null);
+    checkedSettings.current = null;
     setIsInspecting(false);
     setPreview(null);
     setApplied(null);
@@ -183,9 +185,12 @@ const StockImport = () => {
       if (run !== inspectRun.current) return;
       setInspection(data);
       setSettings(data.settings);
+      checkedSettings.current = data.settings;
       setErrorText(null);
     } catch (err) {
       if (run !== inspectRun.current) return;
+      // Never leave settings on screen that no answer has confirmed.
+      setSettings(checkedSettings.current);
       showError("Could not read this file", errorMessage(err, "Check that it is an Excel file and try again."));
     } finally {
       if (run === inspectRun.current) setIsInspecting(false);
@@ -201,8 +206,10 @@ const StockImport = () => {
     if (selected) runInspect(selected);
   };
 
+  // `next` may name only a sheet or header row, leaving the rest for the server
+  // to detect again; the screen keeps showing the old columns until it answers.
   const handleSettingsChange = (next) => {
-    setSettings(next);
+    setSettings((current) => ({ ...current, ...next }));
     setIsInspecting(true);
     inspectRun.current += 1;
     clearTimeout(inspectTimer.current);
@@ -215,7 +222,7 @@ const StockImport = () => {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  /** Returns whether it worked. A failure leaves any preview on screen as it was. */
+  /** Returns whether it worked. */
   const runPreview = async (used) => {
     setIsPreviewing(true);
     setErrorText(null);
@@ -258,7 +265,9 @@ const StockImport = () => {
       setIsSavingChoice(false);
       return;
     }
-    await runPreview(preview.settings);
+    // The choice is saved, so the old preview no longer shows what Apply would
+    // do. If a new one cannot be fetched, there must be nothing to apply.
+    if (!(await runPreview(preview.settings))) setPreview(null);
     setIsSavingChoice(false);
   };
 

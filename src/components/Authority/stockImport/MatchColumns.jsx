@@ -47,7 +47,7 @@ const MatchColumns = ({
   isBusy,
 }) => {
   // Headings for brands the shop does not sell; their rows match nothing.
-  const [notSold, setNotSold] = useState(() => new Set());
+  const [notSold, setNotSold] = useState(() => new Set(inspection.notSold));
 
   const { sheets, headers, headerChoices, headings, shopBrands, sample } = inspection;
   const { columns } = settings;
