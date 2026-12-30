@@ -36,6 +36,7 @@ export const ROUTES = {
   REJECTED_ORDERS: '/rejected-orders',
   EDIT_PRODUCTS: '/edit-products',
   STOCK_IMPORT: '/stock-import',
+  BRAND_IMAGES: '/brand-images',
 
   // Authority/Employee Routes
   ADD_PRODUCT: '/addproduct',

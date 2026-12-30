@@ -26,11 +26,9 @@ import {
   Heading,
   Input,
   Progress,
+  Select,
   SimpleGrid,
   Spinner,
-  Stat,
-  StatLabel,
-  StatNumber,
   Table,
   TableContainer,
   Tbody,
@@ -45,29 +43,39 @@ import {
   useToast,
 } from "@chakra-ui/react";
 import axios from "axios";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { PAIRS_PER_SET } from "../../constants/pricing";
 import { URL } from "../../context/url";
 import AddProduct from "./AddProduct";
 import ProductEditDrawer from "./ProductEditDrawer";
+import MatchColumns from "./stockImport/MatchColumns";
+import RememberedChoices from "./stockImport/RememberedChoices";
+import SharedNumbers from "./stockImport/SharedNumbers";
+import { CloseSizes, SizeNotInShop, WrongSizeStock } from "./stockImport/SizeLists";
+import SkippedRows from "./stockImport/SkippedRows";
+import {
+  applyFile,
+  authHeaders,
+  errorMessage,
+  inspectFile,
+  previewFile,
+  saveChoices,
+  saveProfile,
+} from "./stockImport/api";
+import { EmptyNote, ReportSection, SummaryStat } from "./stockImport/parts";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-const authHeaders = () => ({
-  Authorization: `Bearer ${localStorage.getItem("token")}`,
-});
-
-const errorMessage = (err, fallback) =>
-  err?.response?.data?.message || err?.response?.data?.msg || fallback;
 
 // Labels a change's `reason` field so a swept colour (cleared to zero for
 // being absent from the file on a fully-resolved article) is never
 // indistinguishable from a colour the file actually reported a quantity for.
-const reasonBadge = (reason) =>
-  reason === "sweep"
-    ? { label: "Swept to zero", colorScheme: "red" }
-    : { label: "Matched row", colorScheme: "blue" };
+const REASON_BADGES = {
+  row: { label: "Matched row", colorScheme: "blue" },
+  sweep: { label: "Swept to zero", colorScheme: "red" },
+  "wrong-size": { label: "Wrong size removed", colorScheme: "purple" },
+};
+const reasonBadge = (reason) => REASON_BADGES[reason] || REASON_BADGES.row;
 
 // Describes the in-stock transition between a change's before/after state.
 const stockTransition = (before, after) => {
@@ -90,27 +98,7 @@ const describeWarning = (warning) => {
     case "negative-quantity":
       return {
         title: "Negative quantity",
-        detail: warning.detail || warning.description,
-      };
-    case "unparseable-row":
-      return {
-        title: "Unreadable row",
-        detail: warning.detail || warning.description,
-      };
-    case "no-size-overlap":
-      return {
-        title: "Ambiguous match",
-        detail: `Article ${warning.article ?? "?"}, colour ${warning.colorCode ?? "?"}, size ${
-          warning.size ?? "?"
-        } matched more than one catalog product. ${lineText || ""}`.trim(),
-      };
-    case "brand-mismatch":
-      return {
-        title: "Brand mismatch",
-        detail: `Article ${warning.article ?? "?"}: file says "${warning.brandGroup ?? "?"}", catalog says "${
-          warning.brand ?? "?"
-        }". ${lineText || ""}`.trim(),
-        productId: warning.productId,
+        detail: [warning.description?.trim(), warning.detail].filter(Boolean).join(" — "),
       };
     case "marker-collision":
       return {
@@ -128,67 +116,6 @@ const describeWarning = (warning) => {
   }
 };
 
-// ─── Summary stat tile ────────────────────────────────────────────────────────
-
-const SummaryStat = ({ label, value, colorScheme, note }) => (
-  <Stat
-    bg="gray.50"
-    borderWidth="1px"
-    borderColor="gray.200"
-    borderRadius="md"
-    px={4}
-    py={3}
-  >
-    <StatLabel fontSize="xs" color="gray.600">
-      {label}
-    </StatLabel>
-    <StatNumber fontSize="xl" color={colorScheme ? `${colorScheme}.600` : "gray.800"}>
-      {value}
-    </StatNumber>
-    {note && (
-      <Text fontSize="2xs" color={colorScheme ? `${colorScheme}.600` : "gray.500"} fontWeight="600">
-        {note}
-      </Text>
-    )}
-  </Stat>
-);
-
-// ─── Scrollable section wrapper ───────────────────────────────────────────────
-
-const ReportSection = ({ title, count, children, accentColor, description, maxH = "360px" }) => (
-  <Box
-    borderWidth="1px"
-    borderColor={accentColor ? `${accentColor}.200` : "gray.200"}
-    borderRadius="md"
-    overflow="hidden"
-  >
-    <Box
-      bg={accentColor ? `${accentColor}.50` : "gray.50"}
-      px={4}
-      py={2}
-      borderBottomWidth="1px"
-      borderColor={accentColor ? `${accentColor}.200` : "gray.200"}
-    >
-      <Flex align="center" justify="space-between">
-        <Heading size="sm" color={accentColor ? `${accentColor}.700` : "gray.700"}>
-          {title}
-        </Heading>
-        <Badge colorScheme={accentColor || "gray"}>{count}</Badge>
-      </Flex>
-      {description && (
-        <Text fontSize="xs" color={accentColor ? `${accentColor}.700` : "gray.600"} mt={1}>
-          {description}
-        </Text>
-      )}
-    </Box>
-    {/* Independent scroll region: a long list here never pushes the next
-        section, or the page's own scrollbar, out of reach. */}
-    <Box maxH={maxH} overflowY="auto">
-      {children}
-    </Box>
-  </Box>
-);
-
 // ─── Main component ───────────────────────────────────────────────────────────
 
 const StockImport = () => {
@@ -196,6 +123,11 @@ const StockImport = () => {
   const fileInputRef = useRef(null);
 
   const [file, setFile] = useState(null);
+  const [inspection, setInspection] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [remember, setRemember] = useState(true);
+  const [isInspecting, setIsInspecting] = useState(false);
+  const [isSavingChoice, setIsSavingChoice] = useState(false);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -213,67 +145,131 @@ const StockImport = () => {
   const [duplicateConfirm, setDuplicateConfirm] = useState(null); // { entry, matches } | null
   const cancelRef = useRef(null);
 
-  const handleFileChange = (e) => {
-    const selected = e.target.files?.[0] || null;
-    setFile(selected);
-    setErrorText(null);
-    // A newly chosen file invalidates any preview already on screen — the
-    // apply button must stay gated to a preview that matches what it would submit.
-    setPreview(null);
-    setApplied(null);
+  // Only the newest inspect may land: an answer to an older question would
+  // undo what the admin has changed since.
+  const inspectRun = useRef(0);
+  const inspectTimer = useRef(null);
+  const checkedSettings = useRef(null);
+  useEffect(() => () => clearTimeout(inspectTimer.current), []);
+
+  const showError = (title, message) => {
+    setErrorText(message);
+    toast({ title, description: message, status: "error", duration: 5000, isClosable: true });
+  };
+
+  const clearResolution = () => {
     setResolvedKeys(new Set());
     setCreateDrawer(null);
     setEditDrawer(null);
     setDuplicateConfirm(null);
+  };
+
+  const clearImport = () => {
+    clearTimeout(inspectTimer.current);
+    inspectRun.current += 1;
+    setInspection(null);
+    setSettings(null);
+    checkedSettings.current = null;
+    setIsInspecting(false);
+    setPreview(null);
+    setApplied(null);
+    setErrorText(null);
+    clearResolution();
+  };
+
+  const runInspect = async (selected, sent) => {
+    inspectRun.current += 1;
+    const run = inspectRun.current;
+    setIsInspecting(true);
+    try {
+      const data = await inspectFile(selected, sent);
+      if (run !== inspectRun.current) return;
+      setInspection(data);
+      setSettings(data.settings);
+      checkedSettings.current = data.settings;
+      setErrorText(null);
+    } catch (err) {
+      if (run !== inspectRun.current) return;
+      // Never leave settings on screen that no answer has confirmed.
+      setSettings(checkedSettings.current);
+      showError("Could not read this file", errorMessage(err, "Check that it is an Excel file and try again."));
+    } finally {
+      if (run === inspectRun.current) setIsInspecting(false);
+    }
+  };
+
+  const handleFileChange = (e) => {
+    const selected = e.target.files?.[0] || null;
+    // A newly chosen file invalidates any preview already on screen — the
+    // apply button must stay gated to a preview that matches what it would submit.
+    clearImport();
+    setFile(selected);
+    if (selected) runInspect(selected);
+  };
+
+  // `next` may name only a sheet or header row, leaving the rest for the server
+  // to detect again; the screen keeps showing the old columns until it answers.
+  const handleSettingsChange = (next) => {
+    setSettings((current) => ({ ...current, ...next }));
+    setIsInspecting(true);
+    inspectRun.current += 1;
+    clearTimeout(inspectTimer.current);
+    inspectTimer.current = setTimeout(() => runInspect(file, next), 400);
   };
 
   const reset = () => {
+    clearImport();
     setFile(null);
-    setPreview(null);
-    setApplied(null);
-    setErrorText(null);
-    setResolvedKeys(new Set());
-    setCreateDrawer(null);
-    setEditDrawer(null);
-    setDuplicateConfirm(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const handlePreview = async () => {
-    if (!file) return;
+  /** Returns whether it worked. */
+  const runPreview = async (used) => {
     setIsPreviewing(true);
     setErrorText(null);
-    setApplied(null);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const response = await axios.post(`${URL}/stock-import/preview`, formData, {
-        headers: {
-          ...authHeaders(),
-          "Content-Type": "multipart/form-data",
-        },
-      });
-      setPreview(response.data);
+      const data = await previewFile(file, used);
+      setPreview(data);
       // A freshly-run preview is a new set of rows — any "resolved" marks or
       // open resolution drawers belonged to the previous run's rows.
-      setResolvedKeys(new Set());
-      setCreateDrawer(null);
-      setEditDrawer(null);
-      setDuplicateConfirm(null);
+      clearResolution();
+      return true;
     } catch (err) {
-      const message = errorMessage(err, "Could not parse this file. Confirm it is the MARG closing-stock .XLS export.");
-      setErrorText(message);
-      setPreview(null);
-      toast({
-        title: "Preview failed",
-        description: message,
-        status: "error",
-        duration: 5000,
-        isClosable: true,
-      });
+      showError("Preview failed", errorMessage(err, "Could not read this file with these columns."));
+      return false;
     } finally {
       setIsPreviewing(false);
     }
+  };
+
+  const handleContinue = async () => {
+    if (!(await runPreview(settings)) || !remember) return;
+    try {
+      await saveProfile(settings, inspection.headers);
+    } catch (err) {
+      toast({
+        title: "Column matching was not remembered",
+        description: errorMessage(err, "You can still finish this import."),
+        status: "warning",
+        duration: 5000,
+        isClosable: true,
+      });
+    }
+  };
+
+  const handleSaveChoices = async (choices) => {
+    setIsSavingChoice(true);
+    try {
+      await saveChoices(choices);
+    } catch (err) {
+      showError("Could not save that choice", errorMessage(err, "Nothing was changed. Try again."));
+      setIsSavingChoice(false);
+      return;
+    }
+    // The choice is saved, so the old preview no longer shows what Apply would
+    // do. If a new one cannot be fetched, there must be nothing to apply.
+    if (!(await runPreview(preview.settings))) setPreview(null);
+    setIsSavingChoice(false);
   };
 
   const handleApply = async () => {
@@ -281,35 +277,23 @@ const StockImport = () => {
     setIsApplying(true);
     setErrorText(null);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const response = await axios.post(`${URL}/stock-import/apply`, formData, {
-        headers: {
-          ...authHeaders(),
-          "Content-Type": "multipart/form-data",
-        },
-      });
-      setApplied(response.data);
+      const data = await applyFile(file, preview.settings);
+      setApplied(data);
       toast({
         title: "Stock import applied",
-        description: `Run ${response.data.runId} completed.`,
+        description: `Run ${data.runId} completed.`,
         status: "success",
         duration: 5000,
         isClosable: true,
       });
     } catch (err) {
-      const message = errorMessage(
-        err,
-        "Applying the import failed partway through. The catalog may have been partly updated - re-run the preview before trying again so you can see exactly what still needs to change."
+      showError(
+        "Apply failed",
+        errorMessage(
+          err,
+          "Applying the import failed partway through. The catalog may have been partly updated - re-run the preview before trying again so you can see exactly what still needs to change."
+        )
       );
-      setErrorText(message);
-      toast({
-        title: "Apply failed",
-        description: message,
-        status: "error",
-        duration: 5000,
-        isClosable: true,
-      });
     } finally {
       setIsApplying(false);
     }
@@ -322,6 +306,13 @@ const StockImport = () => {
   const unresolvedColors = preview?.unresolvedColors || [];
   const blockedRows = preview?.blockedRows || [];
   const warnings = preview?.warnings || [];
+  const closeSizes = preview?.closeSizes || [];
+  const sizeNotInShop = preview?.sizeNotInShop || [];
+  const sharedNumbers = preview?.sharedNumbers || [];
+  const wrongSize = preview?.wrongSize || [];
+  const skippedRows = warnings.filter((w) => w.type === "unparseable-row");
+  const unansweredNumbers = sharedNumbers.filter((s) => s.names.some((n) => n.productIds === null));
+  const isBusy = isPreviewing || isApplying || isSavingChoice;
   const unparseableRowCount = counts.unparseableRows ?? 0;
   // The apply endpoint refuses the whole out-of-stock sweep when the file
   // had any unparseable rows (it can't safely gate per-article). The
@@ -359,9 +350,10 @@ const StockImport = () => {
 
   // ─── Resolution-action helpers ────────────────────────────────────────────
   // Stable keys derived from identity the backend already de-duplicates by
-  // (article for unmatchedArticles, productId+colorCode for unresolvedColors)
+  // (heading+article+size for unmatchedArticles, productId+colorCode for unresolvedColors)
   // — never array index, so they don't shift if the list re-renders.
-  const unmatchedKey = (entry) => `unmatched:${entry.article}`;
+  const unmatchedKey = (entry) =>
+    ["unmatched", entry.brandGroup ?? "", entry.article, entry.size ?? ""].join(":");
   const colorRowKey = (entry) => `color:${entry.productId}:${entry.colorCode}`;
 
   // ─── Workbench grouping ────────────────────────────────────────────────────
@@ -369,54 +361,51 @@ const StockImport = () => {
   // the row. "Needs you" is the one bucket they work down over the course of
   // a morning, so it's measured against resolvedKeys rather than just read
   // off the raw array lengths.
-  const needsYouTotal = unmatchedArticles.length + unresolvedColors.length;
+  const needsYouTotal =
+    unmatchedArticles.length + unresolvedColors.length + closeSizes.length + unansweredNumbers.length;
   const needsYouResolved =
     unmatchedArticles.filter((u) => resolvedKeys.has(unmatchedKey(u))).length +
     unresolvedColors.filter((u) => resolvedKeys.has(colorRowKey(u))).length;
   const needsYouRemaining = needsYouTotal - needsYouResolved;
   const needsYouProgress = needsYouTotal ? Math.round((needsYouResolved / needsYouTotal) * 100) : 100;
 
-  // The single size-gap warning carries no productId and is ambiguous
-  // between duplicate catalog documents - exactly like a blockedRow - so it
-  // belongs with the blocked rows rather than dressed up as an actionable
-  // colour problem among the warnings below.
-  const sizeGapWarnings = warnings.filter((w) => w.type === "no-size-overlap");
-  const otherWarnings = warnings.filter((w) => w.type !== "no-size-overlap");
-  const blockedEntries = [
-    ...blockedRows.map((b, idx) => ({
-      key: `blocked:${b.article}:${b.colorCode}:${b.lineNo}:${idx}`,
-      article: b.article,
-      colorCode: b.colorCode,
-      size: b.size,
-      lineNo: b.lineNo,
-      note: `Ambiguous across ${
-        b.candidateProductIds?.length ?? "multiple"
-      } catalog documents for this article — needs the duplicate-document merge before it can be resolved here.`,
-    })),
-    ...sizeGapWarnings.map((w, idx) => ({
-      key: `sizegap:${w.article}:${w.colorCode}:${w.lineNo}:${idx}`,
-      article: w.article,
-      colorCode: w.colorCode,
-      size: w.size,
-      lineNo: w.lineNo,
-      note: "No catalog document's size range covers this row, and the colour exists on more than one duplicate document for this article — needs the duplicate-document merge before it can be resolved here.",
-    })),
-  ];
+  const otherWarnings = warnings.filter((w) => w.type !== "unparseable-row");
+  const blockedEntries = blockedRows.map((b, idx) => ({
+    key: `blocked:${b.article}:${b.colorCode}:${b.lineNo}:${idx}`,
+    article: b.article,
+    colorCode: b.colorCode,
+    size: b.size,
+    lineNo: b.lineNo,
+    note: `Ambiguous across ${
+      b.candidateProductIds?.length ?? "multiple"
+    } catalog documents for this article — needs the duplicate-document merge before it can be resolved here.`,
+  }));
+
+  const brandFor = (brandGroup) =>
+    preview?.settings?.headings?.[brandGroup ?? ""]?.brands?.[0] || "";
+
+  const openSizeCreateDrawer = (group) =>
+    setCreateDrawer({
+      key: group.key,
+      article: group.article,
+      initialValues: {
+        article: group.article,
+        brand: brandFor(group.brandGroup),
+        colors: group.colors,
+        size: group.size,
+      },
+    });
 
   const openCreateDrawer = (entry) => {
     const colors = [
       ...new Set((entry.fileRows || []).map((r) => r.colorCode).filter(Boolean)),
     ];
-    const size = entry.fileRows?.[0]?.size || "";
-    // The entry itself carries no brand field (matchRows never retains the
-    // row's brandGroup on an unmatched article) — fall back to the file's
-    // single brand group when the upload is unambiguous about it, otherwise
-    // leave it for the admin to fill in rather than guessing.
-    const brand = preview?.brandGroups?.length === 1 ? preview.brandGroups[0] : "";
+    const size = entry.size || entry.fileRows?.[0]?.size || "";
+    const article = entry.shopArticle || entry.article;
     setCreateDrawer({
       key: unmatchedKey(entry),
-      article: entry.article,
-      initialValues: { article: entry.article, brand, colors, size },
+      article: [entry.article, size].filter(Boolean).join(" "),
+      initialValues: { article, brand: brandFor(entry.brandGroup), colors, size },
     });
   };
 
@@ -428,7 +417,7 @@ const StockImport = () => {
     setLoadingRowKey(key);
     try {
       const { data } = await axios.get(`${URL}/products/article`, {
-        params: { article: entry.article },
+        params: { article: entry.shopArticle || entry.article },
         headers: authHeaders(),
       });
       setDuplicateConfirm({ entry, matches: data.products || [] });
@@ -543,27 +532,18 @@ const StockImport = () => {
           {/* ─── Choose file ─── */}
           <Box borderWidth="1px" borderColor="gray.200" borderRadius="md" p={4}>
             <FormControl>
-              <FormLabel fontSize="sm">Closing-stock file (.XLS)</FormLabel>
+              <FormLabel fontSize="sm">Closing-stock file (Excel)</FormLabel>
               <HStack>
                 <Input
                   ref={fileInputRef}
                   type="file"
-                  accept=".xls"
+                  accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   onChange={handleFileChange}
                   maxW="360px"
-                  isDisabled={isPreviewing || isApplying}
+                  isDisabled={isBusy}
                 />
-                <Button
-                  colorScheme="blue"
-                  onClick={handlePreview}
-                  isDisabled={!file}
-                  isLoading={isPreviewing}
-                  loadingText="Parsing"
-                >
-                  {preview ? "Re-preview" : "Preview Import"}
-                </Button>
                 {(preview || file) && (
-                  <Button variant="ghost" onClick={reset} isDisabled={isPreviewing || isApplying}>
+                  <Button variant="ghost" onClick={reset} isDisabled={isBusy}>
                     Start Over
                   </Button>
                 )}
@@ -571,10 +551,28 @@ const StockImport = () => {
             </FormControl>
           </Box>
 
-          {isPreviewing && (
+          {isInspecting && !inspection && (
             <Flex justify="center" py={8}>
               <Spinner size="lg" />
             </Flex>
+          )}
+
+          {/* Hidden rather than unmounted during preview, so going back keeps
+              everything the admin had set. */}
+          {inspection && settings && (
+            <Box display={preview ? "none" : "block"}>
+              <MatchColumns
+                key={`${file?.name}-${file?.lastModified}`}
+                inspection={inspection}
+                settings={settings}
+                onChange={handleSettingsChange}
+                remember={remember}
+                onRememberChange={setRemember}
+                onContinue={handleContinue}
+                isUpdating={isInspecting}
+                isBusy={isPreviewing}
+              />
+            </Box>
           )}
 
           {/* ─── Preview ─── */}
@@ -604,7 +602,7 @@ const StockImport = () => {
                         Needs you
                       </Heading>
                       <Text fontSize="xs" color="orange.700">
-                        Unmatched articles and unresolved colours — the catalog won&apos;t update for these until you act.
+                        Unmatched articles, unresolved colours, close sizes and shared numbers — the catalog won&apos;t update for these until you act.
                       </Text>
                     </Box>
                     <Box minW="200px">
@@ -641,17 +639,24 @@ const StockImport = () => {
                 </SimpleGrid>
               </Box>
 
-              <HStack justify="flex-end">
+              <HStack justify="space-between">
+                <Button variant="outline" onClick={() => setPreview(null)} isDisabled={isBusy}>
+                  Change column matching
+                </Button>
                 <Button
                   colorScheme="red"
                   onClick={handleApply}
-                  isDisabled={!preview}
+                  isDisabled={!preview || isPreviewing || isSavingChoice}
                   isLoading={isApplying}
                   loadingText="Applying"
                 >
                   Apply Import
                 </Button>
               </HStack>
+
+              <FileCheckNotice fileCheck={preview.fileCheck} />
+
+              <SkippedRows rows={skippedRows} onChangeMatching={() => setPreview(null)} />
 
               <ReportSection
                 title="What will change"
@@ -735,6 +740,7 @@ const StockImport = () => {
                           <Thead position="sticky" top={0} bg="white">
                             <Tr>
                               <Th>Article</Th>
+                              <Th>Size</Th>
                               <Th>Rows</Th>
                               <Th>Suggestions</Th>
                               <Th>Action</Th>
@@ -745,9 +751,12 @@ const StockImport = () => {
                               const key = unmatchedKey(u);
                               const resolved = resolvedKeys.has(key);
                               return (
-                                <Tr key={u.article}>
+                                <Tr key={key}>
                                   <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
                                     {u.article}
+                                  </Td>
+                                  <Td textDecoration={resolved ? "line-through" : "none"} color={resolved ? "gray.400" : "inherit"}>
+                                    {u.size}
                                   </Td>
                                   <Td fontSize="xs" color="gray.500">
                                     {u.rows?.join(", ")}
@@ -797,7 +806,7 @@ const StockImport = () => {
                             <Tr>
                               <Th>Article</Th>
                               <Th>Colour code</Th>
-                              <Th>Suggestions</Th>
+                              <Th>Same as</Th>
                               <Th>Rows</Th>
                               <Th>Product</Th>
                               <Th>Action</Th>
@@ -816,7 +825,26 @@ const StockImport = () => {
                                     {u.colorCode}
                                   </Td>
                                   <Td>
-                                    <SuggestionList items={u.suggestions} />
+                                    <Select
+                                      size="xs"
+                                      minW="120px"
+                                      placeholder="Same as…"
+                                      aria-label={`${u.colorCode} on ${u.article} is the same as`}
+                                      value=""
+                                      isDisabled={isBusy}
+                                      onChange={(e) =>
+                                        e.target.value &&
+                                        handleSaveChoices([
+                                          { kind: "color", brand: u.brand, code: u.colorCode, value: e.target.value },
+                                        ])
+                                      }
+                                    >
+                                      {[...new Set([...(u.suggestions || []), ...(u.candidateKeys || [])])].map((color) => (
+                                        <option key={color} value={color}>
+                                          {color}
+                                        </option>
+                                      ))}
+                                    </Select>
                                   </Td>
                                   <Td fontSize="xs" color="gray.500">
                                     {u.rows?.join(", ")}
@@ -860,7 +888,19 @@ const StockImport = () => {
                     )}
                   </ReportSection>
                 </SimpleGrid>
+                <VStack align="stretch" spacing={3} p={3} pt={0} bg="orange.50">
+                  <CloseSizes items={closeSizes} onSave={handleSaveChoices} isBusy={isBusy} />
+                  <SharedNumbers items={sharedNumbers} onSave={handleSaveChoices} isBusy={isBusy} />
+                </VStack>
               </Box>
+
+              <SizeNotInShop
+                items={sizeNotInShop}
+                onCreate={openSizeCreateDrawer}
+                resolvedKeys={resolvedKeys}
+              />
+
+              <WrongSizeStock items={wrongSize} />
 
               <ReportSection
                 title="Going out of stock"
@@ -955,6 +995,12 @@ const StockImport = () => {
                   </TableContainer>
                 )}
               </ReportSection>
+
+              <RememberedChoices
+                items={preview.remembered || []}
+                onSave={handleSaveChoices}
+                isBusy={isBusy}
+              />
 
               <ReportSection title="Warnings" count={otherWarnings.length} accentColor="yellow">
                 {otherWarnings.length === 0 ? (
@@ -1060,7 +1106,8 @@ const StockImport = () => {
               <VStack align="stretch" spacing={1} mb={1}>
                 {(duplicateConfirm?.matches || []).slice(0, 5).map((p) => (
                   <Text key={p._id} fontSize="sm" color="gray.700">
-                    {p.article} — {p.brand || "no brand"} ({p._id})
+                    {p.article} — size {(p.itemSet || []).map((s) => s.size).join(", ") || "not set"} —{" "}
+                    {p.brand || "no brand"}
                   </Text>
                 ))}
               </VStack>
@@ -1070,9 +1117,9 @@ const StockImport = () => {
                 </Text>
               )}
               <Text fontSize="sm" color="gray.600">
-                Creating a new product anyway adds a second document for this article, which
-                feeds the exact duplicate-document problem that blocks rows from being resolved.
-                Only continue if this is genuinely a different product.
+                The same article in another size is a separate product, so it is fine to create.
+                Don&apos;t create it if one of these is already this article in size{" "}
+                {duplicateConfirm?.entry.size}: two products with the same size block the import.
               </Text>
             </AlertDialogBody>
             <AlertDialogFooter>
@@ -1092,11 +1139,30 @@ const StockImport = () => {
 
 // ─── Small shared bits ────────────────────────────────────────────────────────
 
-const EmptyNote = ({ text }) => (
-  <Text fontSize="sm" color="gray.500" p={4}>
-    {text}
-  </Text>
-);
+const FileCheckNotice = ({ fileCheck }) => {
+  const { printedTotal, sum, missingSerials = [] } = fileCheck || {};
+  const totalDiffers = printedTotal != null && printedTotal !== sum;
+  if (!totalDiffers && missingSerials.length === 0) return null;
+  return (
+    <Alert status="info" borderRadius="md" fontSize="sm">
+      <AlertIcon />
+      <Box>
+        {totalDiffers && (
+          <Text>
+            The file prints a total of {printedTotal}, but its readable rows add up to {sum}.
+          </Text>
+        )}
+        {missingSerials.length > 0 && (
+          <Text>
+            {missingSerials.length} serial number{missingSerials.length === 1 ? " is" : "s are"} missing
+            from the file: {missingSerials.slice(0, 20).join(", ")}
+            {missingSerials.length > 20 ? "…" : ""}
+          </Text>
+        )}
+      </Box>
+    </Alert>
+  );
+};
 
 const SuggestionList = ({ items }) => {
   if (!items || items.length === 0) {

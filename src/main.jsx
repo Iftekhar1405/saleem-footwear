@@ -44,6 +44,7 @@ import {
   AcceptedOrders,
   PendingOrders,
   Promotions,
+  BrandImages,
   RejectedOrders,
   AdminDashboard,
 } from "./components/Admin";
@@ -156,6 +157,14 @@ const router = createBrowserRouter(
         element={
           <RoleBasedRoute allowedRoles={["admin"]}>
             <Promotions />
+          </RoleBasedRoute>
+        }
+      />
+      <Route
+        path="brand-images"
+        element={
+          <RoleBasedRoute allowedRoles={["admin"]}>
+            <BrandImages />
           </RoleBasedRoute>
         }
       />

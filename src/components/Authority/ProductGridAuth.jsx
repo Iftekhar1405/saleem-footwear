@@ -28,6 +28,8 @@ import {
 import axios from "axios";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { URL } from "../../context/url";
+import { CUSTOMER_MIN_STOCK } from "../../constants/stock";
+import PhotoZipButton from "../common/PhotoZipButton";
 import ProductEditDrawer, { swatchColor } from "./ProductEditDrawer";
 import ProductFilters from "../product/ProductFilters";
 import useProductFilters, { toApiParams } from "../../hooks/useProductFilters";
@@ -156,20 +158,29 @@ const ProductCard = ({ product, onEdit, onDelete }) => {
         {/* Color swatches */}
         {colors.length > 0 && (
           <HStack spacing={1} mb={3} flexWrap="wrap">
-            {colors.slice(0, 9).map((c) => (
-              <Tooltip key={c} label={c} placement="top" hasArrow>
+            {colors.slice(0, 9).map((c) => {
+              const stock = product.colorsStock?.find((cs) => cs.color === c);
+              const qty = typeof stock?.qty === "number" ? stock.qty : null;
+              const hidden = stock?.inStock === false;
+              const label = qty === null
+                ? c
+                : `${c} · ${qty} pcs${hidden ? " · out of stock for customers" : ""}`;
+              return (
+              <Tooltip key={c} label={label} placement="top" hasArrow>
                 <Box
                   w="14px"
                   h="14px"
                   borderRadius="full"
                   backgroundColor={swatchColor(c)}
                   border="2px solid white"
-                  boxShadow="0 0 0 1px rgba(0,0,0,0.12)"
+                  boxShadow={hidden ? "0 0 0 2px #E53E3E" : "0 0 0 1px rgba(0,0,0,0.12)"}
+                  opacity={hidden ? 0.55 : 1}
                   cursor="default"
                   flexShrink={0}
                 />
               </Tooltip>
-            ))}
+              );
+            })}
             {colors.length > 9 && (
               <Text fontSize="10px" color="gray.400" fontWeight="600">
                 +{colors.length - 9}
@@ -183,9 +194,13 @@ const ProductCard = ({ product, onEdit, onDelete }) => {
             ₹{product.price?.toLocaleString("en-IN")}
           </Text>
           {typeof product.totalQty === "number" && (
-            <Tooltip label="Total pairs across all colours" placement="top" hasArrow>
+            <Tooltip
+              label={`Total pairs across all colours. Colours with ${CUSTOMER_MIN_STOCK} or fewer pairs show as out of stock to customers.`}
+              placement="top"
+              hasArrow
+            >
               <Badge
-                colorScheme={product.totalQty === 0 ? "red" : product.totalQty <= 10 ? "orange" : "green"}
+                colorScheme={product.totalQty <= CUSTOMER_MIN_STOCK ? "red" : product.totalQty <= 10 ? "orange" : "green"}
                 borderRadius="full"
                 px={2}
                 fontSize="11px"
@@ -356,7 +371,7 @@ const ProductGridAuth = () => {
           Product Catalog
         </Text>
         <Text color="gray.400" fontSize="sm" mt={0.5}>
-          Filter by category, stock status and quantity. Export downloads every matching product.
+          Filter by category, stock status and quantity. Export sheet and Photos (ZIP) cover every matching product.
         </Text>
       </Box>
 
@@ -368,17 +383,20 @@ const ProductGridAuth = () => {
         total={loading ? undefined : total}
         isAdmin
         actions={
-          <Button
-            size="sm"
-            colorScheme="green"
-            leftIcon={<DownloadIcon />}
-            onClick={handleExport}
-            isLoading={exporting}
-            loadingText="Exporting"
-            isDisabled={!loading && total === 0}
-          >
-            Export sheet
-          </Button>
+          <HStack spacing={2}>
+            <Button
+              size="sm"
+              colorScheme="green"
+              leftIcon={<DownloadIcon />}
+              onClick={handleExport}
+              isLoading={exporting}
+              loadingText="Exporting"
+              isDisabled={!loading && total === 0}
+            >
+              Export sheet
+            </Button>
+            <PhotoZipButton params={params} isDisabled={!loading && total === 0} />
+          </HStack>
         }
       />
 
