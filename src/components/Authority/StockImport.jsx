@@ -47,6 +47,7 @@ import {
 import axios from "axios";
 import React, { useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { PAIRS_PER_SET } from "../../constants/pricing";
 import { URL } from "../../context/url";
 import AddProduct from "./AddProduct";
 import ProductEditDrawer from "./ProductEditDrawer";
@@ -328,6 +329,34 @@ const StockImport = () => {
   // rather than let them approve a sweep that will silently no-op.
   const sweepWillBeSkipped = unparseableRowCount > 0 && sweep.length > 0;
 
+  // ─── Going out of stock ────────────────────────────────────────────────────
+  // Two different things leave a colour unsellable, and the admin cares about
+  // the outcome, not which backend check produced it, so they share one panel:
+  //   · swept   - absent from the file on an otherwise fully-resolved article,
+  //               cleared to zero (and skippable, see above)
+  //   · low qty - the file did report pairs, but at or below one set's worth,
+  //               which the backend writes as inStock:false
+  const outOfStockRows = [
+    ...sweep.map((s) => ({
+      key: `sweep:${s.productId}:${s.color}`,
+      article: s.article,
+      color: s.color,
+      beforeQty: s.before?.qty ?? 0,
+      afterQty: 0,
+      reason: "sweep",
+    })),
+    ...changes
+      .filter((c) => !c.after?.inStock && (c.after?.qty ?? 0) > 0)
+      .map((c) => ({
+        key: `low:${c.productId}:${c.color}`,
+        article: c.article,
+        color: c.color,
+        beforeQty: c.before?.qty ?? 0,
+        afterQty: c.after?.qty ?? 0,
+        reason: "low",
+      })),
+  ];
+
   // ─── Resolution-action helpers ────────────────────────────────────────────
   // Stable keys derived from identity the backend already de-duplicates by
   // (article for unmatchedArticles, productId+colorCode for unresolvedColors)
@@ -603,9 +632,9 @@ const StockImport = () => {
                   <SummaryStat label="Changes" value={changes.length} colorScheme="blue" />
                   <SummaryStat
                     label="Going out of stock"
-                    value={sweep.length}
+                    value={outOfStockRows.length}
                     colorScheme={sweepWillBeSkipped ? "orange" : "red"}
-                    note={sweepWillBeSkipped ? "Will be skipped" : undefined}
+                    note={sweepWillBeSkipped ? `${sweep.length} will be skipped` : undefined}
                   />
                   <SummaryStat label="Blocked" value={blockedEntries.length} colorScheme="gray" />
                   <SummaryStat label="Warnings" value={otherWarnings.length} colorScheme="yellow" />
@@ -835,20 +864,22 @@ const StockImport = () => {
 
               <ReportSection
                 title="Going out of stock"
-                count={sweep.length}
+                count={outOfStockRows.length}
                 accentColor={sweepWillBeSkipped ? "orange" : "red"}
-                description="Destructive: colours absent from this file, on an article the file otherwise fully resolved, get cleared to zero if you apply."
+                description={`Colours that won't be sellable after you apply: absent from this file on an otherwise fully-resolved article (cleared to zero), or down to ${PAIRS_PER_SET} pairs or fewer — under one full set.`}
               >
                 {sweepWillBeSkipped && (
                   <Alert status="warning" fontSize="sm">
                     <AlertIcon />
                     {unparseableRowCount} row{unparseableRowCount === 1 ? "" : "s"} in this file
-                    could not be parsed, so this sweep will be skipped if you apply now — none of
-                    the colours below will actually be cleared.
+                    could not be parsed, so the sweep will be skipped if you apply now — the{" "}
+                    {sweep.length} &quot;absent from file&quot; colour{sweep.length === 1 ? "" : "s"}{" "}
+                    below will not be cleared. Low-stock colours are unaffected and still go out of
+                    stock.
                   </Alert>
                 )}
-                {sweep.length === 0 ? (
-                  <EmptyNote text="No colours are being swept out of stock." />
+                {outOfStockRows.length === 0 ? (
+                  <EmptyNote text="No colours are going out of stock." />
                 ) : (
                   <TableContainer>
                     <Table variant="simple" size="sm">
@@ -857,17 +888,25 @@ const StockImport = () => {
                           <Th>Article</Th>
                           <Th>Colour</Th>
                           <Th isNumeric>Before Qty</Th>
-                          <Th>After</Th>
+                          <Th isNumeric>After Qty</Th>
+                          <Th>Why</Th>
                         </Tr>
                       </Thead>
                       <Tbody>
-                        {sweep.map((s) => (
-                          <Tr key={`${s.productId}-${s.color}`} bg="red.50">
-                            <Td>{s.article}</Td>
-                            <Td>{s.color}</Td>
-                            <Td isNumeric>{s.before?.qty ?? 0}</Td>
+                        {outOfStockRows.map((row) => (
+                          <Tr key={row.key} bg="red.50">
+                            <Td>{row.article}</Td>
+                            <Td>{row.color}</Td>
+                            <Td isNumeric>{row.beforeQty}</Td>
+                            <Td isNumeric>{row.afterQty}</Td>
                             <Td>
-                              <Badge colorScheme="red">Out of stock (qty 0)</Badge>
+                              {row.reason === "sweep" ? (
+                                <Badge colorScheme="red">Absent from file</Badge>
+                              ) : (
+                                <Badge colorScheme="orange">
+                                  Under a set (≤ {PAIRS_PER_SET} pairs)
+                                </Badge>
+                              )}
                             </Td>
                           </Tr>
                         ))}

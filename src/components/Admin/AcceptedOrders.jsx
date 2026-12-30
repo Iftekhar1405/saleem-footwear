@@ -113,7 +113,7 @@ function AcceptedOrders() {
         isLoading={actionLoading}
         title="Reject order"
         confirmLabel="Reject"
-        body={`Reject the accepted order from ${rejectTarget?.userId?.name || "this dealer"}? It will move to rejected.`}
+        body={`Reject the accepted order from ${rejectTarget?.userId?.name || rejectTarget?.customerSnapshot?.name || "this dealer"}? It will move to rejected.`}
       />
     </Box>
   );

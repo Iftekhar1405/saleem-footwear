@@ -125,22 +125,21 @@ function AllCustomers() {
   const handleDeleteCustomer = async (customerId) => {
     try {
       const token = localStorage.getItem("token");
-      await axios.delete(`${URL}/customers/${customerId}`, {
+      await axios.delete(`${URL}/users/${customerId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const updated = customers.filter((c) => c._id !== customerId);
-      setCustomers(updated);
-      setOriginalCustomers(updated);
+      setCustomers((prev) => prev.filter((c) => c._id !== customerId));
+      setOriginalCustomers((prev) => prev.filter((c) => c._id !== customerId));
       toast({
-        title: "Customer Deleted",
+        title: "Dealer Deleted",
         status: "success",
         duration: 2000,
         isClosable: true,
       });
-    } catch {
+    } catch (error) {
       toast({
         title: "Error",
-        description: "Failed to delete customer",
+        description: error.response?.data?.msg || "Failed to delete dealer",
         status: "error",
         duration: 3000,
         isClosable: true,
@@ -325,7 +324,6 @@ function AllCustomers() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled
                         colorScheme="red"
                         onClick={() => setPendingAction({ kind: "delete", customer })}
                         px={2}
@@ -370,7 +368,7 @@ function AllCustomers() {
         }
         body={
           pendingAction?.kind === "delete"
-            ? `Permanently delete ${pendingAction?.customer?.name || "this dealer"} and their account? This cannot be undone.`
+            ? `Permanently delete ${pendingAction?.customer?.name || "this dealer"}? They will lose access and their cart will be cleared. Past orders are kept in order history. This cannot be undone.`
             : pendingAction?.customer?.isBlocked
               ? `Unblock ${pendingAction?.customer?.name || "this dealer"}? They will be able to log in and order again.`
               : `Block ${pendingAction?.customer?.name || "this dealer"}? They will not be able to log in until unblocked.`

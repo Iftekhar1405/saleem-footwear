@@ -54,7 +54,10 @@ const OrderCard = ({ order, statusColorScheme = "gray", actions }) => {
     documentTitle: `Order ${shortOrderCode(order._id)}`,
   });
 
-  const customer = order.userId || {};
+  // userId stops resolving once a dealer is deleted; the snapshot written at
+  // deletion keeps the order attributable.
+  const customer = order.userId || order.customerSnapshot || {};
+  const isDeletedDealer = !order.userId && !!order.customerSnapshot;
   const deliveryAddress = order.deliveryAddress || customer.address || "";
   const itemCount = order.totalItems ?? order.items?.length ?? 0;
 
@@ -73,9 +76,16 @@ const OrderCard = ({ order, statusColorScheme = "gray", actions }) => {
                 {order.status}
               </Tag>
             </HStack>
-            <Heading size="sm" color="gray.800">
-              {customer.name || "Unknown Customer"}
-            </Heading>
+            <HStack spacing={2}>
+              <Heading size="sm" color="gray.800">
+                {customer.name || "Unknown Customer"}
+              </Heading>
+              {isDeletedDealer && (
+                <Tag size="sm" colorScheme="red">
+                  Deleted dealer
+                </Tag>
+              )}
+            </HStack>
             <HStack spacing={2} flexWrap="wrap">
               <Tag size="sm" colorScheme="green">
                 {customer.shopName || "Unknown Shop"}

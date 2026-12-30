@@ -150,7 +150,7 @@ function PendingOrders() {
         isLoading={actionLoading}
         title="Reject order"
         confirmLabel="Reject"
-        body={`Reject the order from ${rejectTarget?.userId?.name || "this dealer"}? They will see it as rejected.`}
+        body={`Reject the order from ${rejectTarget?.userId?.name || rejectTarget?.customerSnapshot?.name || "this dealer"}? They will see it as rejected.`}
       />
     </Box>
   );
