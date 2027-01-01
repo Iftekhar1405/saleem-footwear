@@ -103,20 +103,10 @@ function AdminDashboard() {
         </Text>
       </Box>
 
-      {/* KPIs */}
-      <Grid
-        templateColumns={{ base: "repeat(2, 1fr)", md: "repeat(4, 1fr)" }}
-        gap={5}
-        mb={8}
-      >
-        <KpiCard
-          Icon={Package}
-          label="Pending orders"
-          value={stats?.pending ?? 0}
-          iconColor="orange.500"
-          iconBg="orange.50"
-          loading={loading}
-        />
+      {/* KPIs — only figures the navigation cards below don't already show.
+          Pending orders and dealer count live on their own cards, so repeating
+          them here just gave the same number two tiles. */}
+      <Grid templateColumns="repeat(2, 1fr)" gap={5} mb={8}>
         <KpiCard
           Icon={CalendarClock}
           label="Orders today"
@@ -131,14 +121,6 @@ function AdminDashboard() {
           value={formatMoney(stats?.revenue)}
           iconColor="green.500"
           iconBg="green.50"
-          loading={loading}
-        />
-        <KpiCard
-          Icon={Users}
-          label="Registered dealers"
-          value={stats?.totalDealers ?? 0}
-          iconColor="purple.500"
-          iconBg="purple.50"
           loading={loading}
         />
       </Grid>
